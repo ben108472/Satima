@@ -16,7 +16,9 @@
       FY-3C/D、MWRI-II、MWRI-RM：Scan_Daycnt + Scan_Mscnt (FY-3C 為小寫 Scan_daycnt / Scan_mscnt)
       FY-3A/B：Scan_Time_and_Period 的第 1、2 欄 (日數、毫秒)
 格式說明：NSMC 各衛星的 MWRI「一級產品使用說明」、FY-3A/B L1 Product Format (satellite.nsmc.org.cn 文件頁)。
-FY-3A 沒有樣本，照格式說明寫 (每條掃描 240 點)，未驗證。
+FY-3A：每條掃描 240 點 (其他 266 點)，檔名的解析度寫 0750M。
+定標失敗的檔略過 (_calibration_failed)：FY-3A 2009/11/25 的 16 個檔，冷空 / 熱源取樣 (SP_IT_CAL_OBS_COUNT) 與海面的地表計數相同，
+      亮溫整軌卡在熱源溫度附近 (10.65H 約 275~279 K，89V 約 293 K)，檔頭 Data Quality = 2。
 """
 import datetime
 import os
@@ -25,6 +27,7 @@ import re
 import h5py
 import numpy as np
 
+from satima.core.i18n import tr
 from satima.mw.reader import Channel, Geo, Scene, SwathReader, band_name, clean_latlon, to_seconds
 
 _NAME = re.compile(r'^(FY3[A-Z])_MWRI([AD\-X]?)_(GBAL|ORB[ADT]?)_L1_(\d{8})_(\d{4})_', re.I)
@@ -95,6 +98,21 @@ def _layout(f):
     return 'MWRI'
 
 
+def _calibration_failed(f):
+    """FY-3A~D：10.65H 亮溫的 5~95 百分位相差不到 15 K = 定標失敗 (亮溫幾乎是常數)。
+    正常的檔有海面 (約 80~150 K) 與陸地、海冰 (250 K 以上)，相差 100 K 以上。抽樣的有效點太少時不判斷。"""
+    d = _first(f, _LAYOUTS['MWRI'][0][1])
+    if d is None or d.ndim != 3 or d.shape[0] < 2:
+        return False
+    raw = d[1, ::4, ::4]
+    data = raw.astype(np.float32) * np.float32(_slope(d, 0.01)) + np.float32(np.ravel(d.attrs.get('Intercept', 327.68))[0])
+    good = data[(raw > -32766) & (data > 0.) & (data <= 400.)]
+    if good.size < 2000:
+        return False
+    p5, p95 = np.percentile(good, [5, 95])
+    return p95 - p5 < 15.
+
+
 class MWRIReader(SwathReader):
     NAME = 'MWRI-L1'
     SENSOR = 'MWRI'
@@ -104,7 +122,7 @@ class MWRIReader(SwathReader):
     PATTERNS = ('FY3?_MWRI?_*_L1_*.HDF',)
 
     def scenes(self, folder='.'):
-        out = []
+        out, bad = [], []
         for name in self.find(folder):
             m = _NAME.match(os.path.basename(name))
             if not m:
@@ -116,6 +134,9 @@ class MWRIReader(SwathReader):
             try:
                 with h5py.File(path, 'r') as f:
                     layout = _layout(f)
+                    if layout == 'MWRI' and _calibration_failed(f):
+                        bad.append(name)
+                        continue
                     a = _attr(f, 'Observing Beginning Date') + ' ' + _attr(f, 'Observing Beginning Time')[:8]
                     b = _attr(f, 'Observing Ending Date') + ' ' + _attr(f, 'Observing Ending Time')[:8]
                     start = datetime.datetime.strptime(a, '%Y-%m-%d %H:%M:%S')
@@ -128,6 +149,10 @@ class MWRIReader(SwathReader):
             orbit = m.group(2).upper() if m.group(2).upper() in ('A', 'D') else m.group(3)[3:].upper()
             sensor = _SENSOR.get(sat[-1], 'MWRI') if layout is None else layout
             out.append(Scene(sat, sensor, start, end, file=path, orbit=orbit, format='L1', extra={'layout': layout}))
+        if bad:
+            print(tr('  [MWRI] %d 個檔的亮溫無效 (NSMC 定標失敗，整軌亮溫幾乎相同)，已略過：%s',
+                     '  [MWRI] %d file(s) have invalid brightness temperatures (NSMC calibration failed; nearly constant '
+                     'over the whole orbit); skipped: %s') % (len(bad), ', '.join(bad[:2]) + (' …' if len(bad) > 2 else '')))
         return out
 
     def channels(self, scene):

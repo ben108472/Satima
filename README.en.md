@@ -142,10 +142,11 @@ Current coverage: ATMS (MW) and all PO readers use these rules. The other MW rea
 > (`tests/pack_viirs.py`); the output is pixel-identical to that from the separate files.
 >
 > **Fengyun-3: verified with real files** (2026/11): single channels and true color of MERSI-II (FY-3D), MERSI-LL (FY-3E), MERSI-III (FY-3F, FY-3H)
-> and MERSI-RM (FY-3G), the MERSI-LL low-light band; MWRI (FY-3B, FY-3C), MWRI-II (FY-3F, FY-3H), MWRI-RM (FY-3G) and the FY-3D MWRI orbital L1c.
+> and MERSI-RM (FY-3G), the MERSI-LL low-light band; MWRI (FY-3B, FY-3C, FY-3D), MWRI-II (FY-3F, FY-3H), MWRI-RM (FY-3G) and the FY-3D MWRI orbital L1c.
 > Reflectances are pixel-identical to satpy; brightness temperatures follow the NSMC documents (equivalent central wavenumber and Tbb = A Te + B)
 > and differ from satpy (which uses the nominal wavelength) by 0.1\~1.4 K. FY-3A/B/C MERSI-1 and VIRR have no samples: they were written from the
-> format documents and only run with synthetic files assembled from FY-3D data (`tests/fake_fy3.py`); FY-3A MWRI has no samples either.
+> format documents and only run with synthetic files assembled from FY-3D data (`tests/fake_fy3.py`). The FY-3A MWRI samples (2009/11/25) are read
+> correctly, but their NSMC calibration failed and the brightness temperatures are invalid (the reader skips such files), so valid FY-3A data is still unverified.
 >
 > **Parts not yet verified with real files**: original packaged and aggregated files downloaded from CLASS, VIIRS `GMODO` / `GIMGO`, M-band brightness temperatures (M12\~M16),
 > ATMS packaged files and old-format geolocation files (the VIIRS items among these were only run with the synthetic test files of `tests/fake_viirs.py` to confirm that the workflow runs through);

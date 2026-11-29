@@ -324,8 +324,16 @@ Formats follow the MWRI "L1 data instruction" documents of each satellite on the
 * Brightness temperature = value x 0.01 + 327.68 K (from the Slope / Intercept of the data set). The V / H order of each group was confirmed with sea-surface medians of the samples (V is higher in every pair).
 * Sounding channels (50\~183 GHz) only have single-channel brightness temperature (no PCT / RGB); 50\~54 GHz use the "other" colormap group, 165.5 / 183.31 GHz the 150 GHz colormaps.
 * The previous `MWRI-L1` only knew FY-3D's `Scan_Daycnt`, so FY-3B (`Scan_Time_and_Period`) and FY-3C (`Scan_daycnt`) files raised `KeyError`; this is fixed.
+* Files whose calibration failed are not listed (the number skipped is printed): for FY-3A\~D, a file fails when the 5th and 95th percentiles of the
+  10.65H brightness temperature are less than 15 K apart (normal files: more than 150 K). Example: the 16 FY-3A files of 2009/11/25, where the cold-space /
+  warm-load samples (`SP_IT_CAL_OBS_COUNT`) equal the sea-surface earth counts and the brightness temperature is stuck near the warm-load temperature for the
+  whole orbit (10.65H about 275\~279 K, 89V about 293 K), with `Data Quality` = 2 in the header. The antenna counts still show land / sea contrast, but
+  without usable cold and warm references they cannot be recalibrated.
 * **Verification** (2026/11): samples of FY-3B, FY-3C, FY-3D L1c, FY-3F, FY-3G and FY-3H were all drawn; the eye of Typhoon Goni in the FY-3D L1c is at the same place as in MERSI-II at the same time.
-  **FY-3A has no samples** (240 samples per scan, written from the format document). FY-3D GBAL HDF files are read as before (verified earlier).
+  The FY-3D GBAL HDF was compared point by point with the L1c of the same orbit: brightness temperatures of all 10 channels are identical, latitude / longitude
+  differ by ≤ 0.005° (the L1c stores 0.01°), and times by about 0.6\~0.75 s (the L1c stores whole seconds).
+  The FY-3A samples (240 samples per scan, 0750M in the file name) are read correctly (time, latitude / longitude, channels), but all of them are the failed
+  files above, so no valid FY-3A brightness temperature has been drawn yet.
 
 ### ATMS geolocation files
 
