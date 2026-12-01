@@ -103,13 +103,19 @@ Every sample of the swath carries its own latitude / longitude. The two image mo
 | MERSI-HDF5 | FY-3A/B/C MERSI-1, FY-3D MERSI-II, FY-3E MERSI-LL, FY-3F/H MERSI-III, FY-3G MERSI-RM | `FY3?_MERSI_*_L1_*_{1000M,0250M,0500M}_*.HDF` + GEO1K / GEOQK / GEOHK (NSMC) | single channels (250 m / 500 m / 1 km), low-light LL (3 scalings), true color (General / CIRA / Worldview) |
 | VIRR-HDF5 | FY-3A/B/C VIRR | `FY3?_VIRRX_GBAL_L1_*_1000M_MS.HDF` (+ GEOXX for FY-3C) | CH1–CH10: CH3–CH5 brightness temperature, the rest reflectance; true color (General / CIRA / Worldview) |
 | AVHRR-L0 | TIROS-N~NOAA-19 AVHRR/1, /2, /3 | HRPT raw frames (Level 0) recorded by a receiving station: `.raw`, `.raw.xz` etc., Chiba University `.l0.bz2` / `.gi.bz2`, also inside a `.tar`; **detected by content**; navigation needs TLEs | as AVHRR-L1B |
+| GLI-L1B | ADEOS-II GLI | JAXA HDF4: 1 km `A2GL1*_PV1B*` (VNIR), `_PS1B*` (SWIR), `_PM1B*` (MTIR) and 250 m `A2GL2*_P01B*`; consecutive scenes are joined automatically | 1 km: 9 visible, 6 SWIR, brightness temperature ch30–36, true color (13/8/5); 250 m: ch20–23, 28, 29, true color (22/21/20) |
+| VIRS-L1B | TRMM VIRS | NASA PPS: `1B.TRMM.VIRS.*.V07A.HDF5`, `.V08A.nc` and the older `1B01.*.7.HDF` (HDF4) | CH1, CH2 reflectance, CH3–CH5 brightness temperature |
 | MODIS-L0 | Aqua, Terra MODIS | Level 0 packets (PDS): LAADS `MYD00F` / `MOD00F.*.001.PDS(.bz2/.xz)`, direct-broadcast `P1540064*` / `P0420064*.PDS`; **detected by content**; navigation needs TLEs; calibration LUTs via `tools/fetch_modis_luts.py` (`[modis] lut` picks C6.1 / C7 / OC) | thermal IR (day and night), reflective B1–B19, B26 and true color (day) |
 
 VN07 / VN10 of SGLI are high-gain (ocean color) channels that saturate over cloud at a reflectance of about 0.16 / 0.13, and VN08 saturates at about 0.49; to plot clouds use VN11 (868.5 nm).
+SGLI TI02 used the brightness temperature columns of TI01 by mistake (4.8 K too cold at 300 K, 4.2 K too warm at 200 K); fixed on
+2026/12/01, after which the split-window difference TI01 − TI02 over warm ocean is about 2.8 K (6.6 K before). Navigation checked
+against coastlines with the 2024/10/07 Milton files: VN11 and SW03 are within 0.03\~0.23 km (less than one 250 m pixel); the 1 km SW01
+is aligned correctly with the 250 m grid (row i = 250 m rows 4i\~4i+3).
 
 Start and end times of each format: for VIIRS, METimage, AVHRR-NAT, OLCI and SLSTR they are taken from the file name; MODIS, MERSI and VIRR file names only have the start time, so the nominal 5 minutes is assumed;
 AVHRR-NC and SGLI file names have no end time, so the listing shows only the start time (files within 10 minutes of each other are still joined into one segment). AVHRR-NAT and AVHRR-NC read only one file at a time.
-For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the header of the file (to the millisecond). For AVHRR-L0 they come from the time codes and the number of frames.
+For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the header of the file (to the millisecond); GLI and VIRS also use the header. For AVHRR-L0 they come from the time codes and the number of frames.
 
 ### VIIRS files
 
@@ -576,6 +582,35 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
     frames), and the valid pixels of L0 and the official file are identical. In kelvin the night B20\~B23 show 0.14\~0.25 K (so does
     C6.1): the 3.7\~4.5 µm radiance of the cold typhoon tops is tiny, so one quantization step is a large temperature, not a
     calibration difference.
+
+### ADEOS-II GLI (GLI-L1B)
+
+* Verified with orbit 352 on 2003/09/13 (Hurricane Isabel; two 1 km scenes and one 250 m scene); samples in `D:\github\ADEOS-2`.
+* Data values: the low 13 bits are the DN, 0xC000 is missing, the top bit marks saturation. Dual-gain channels (ch4, 5, 7, 8) are in high
+  gain when DN >= 4096 (L = (DN − 4096) × gsys[high]), otherwise in normal gain (L = DN × gsys[normal]); the decoding follows JAXA's
+  sample program glismap_v24.f. In this scene about 60% of the pixels (sea) are in high gain and the clouds in normal gain, with
+  cloud-top reflectances of 0.95\~0.98.
+* The high-gain-only ocean color channels (2, 3, 6, 9\~12, 14, 16, 18) are almost entirely saturated over clouds (60\~98%) and are not
+  listed. The 250 m ch22 (0.66 µm) saturates at a reflectance of about 0.3 (20% of the pixels in this scene): single-channel images
+  show it at full brightness, and the true color replaces it by the largest unsaturated channel of the same pixel (clouds stay white;
+  thin cyan trails remain on the right edge of clouds because the detectors recover slowly after saturation).
+* Reflectance = π L d² / F0, with F0 the GLI calibration team's spectral-response-weighted Thuillier 2002 values (gli_f0.html).
+* Brightness temperature: JAXA's table gli_t2rfl_ABmean.dat fitted as T = A + B·T*(λ), errors < 0.01 K above 200 K. The JAXA EORC site
+  is under maintenance; these files come from the Internet Archive (2004\~2005 snapshots of suzaku.eorc.jaxa.jp/GLI/cal/res/). A
+  rectangular-band approximation would be off by 0.2\~0.7 K. Isabel eye temperature (10.8 µm) 19.0 °C.
+* Navigation: bilinear interpolation of the block points (every 12 pixels / lines; the affine coefficients in the file are exactly the
+  bilinear form through the block corners). Against the simultaneous AMSR the eye center agrees within 0.7\~2 km east-west (AMSR after
+  correction).
+
+### TRMM VIRS (VIRS-L1B)
+
+* Verified with the V7 (HDF4), V07A (HDF5) and V08A (netCDF-4) files of orbit 51018 on 2006/10/29 (Cimaron); samples in
+  `D:\github\TRMM`.
+* V07 / V08: Tb and reflectance are used directly (the reflectance is divided by cos(solar zenith angle) and is multiplied back to the
+  same definition as AVHRR and the others).
+* V7 has radiances only. They are identical to those of V07A (ratio 1.00000), so the relation between radiance and Tb in the V07A file
+  was fitted as T = A + B·T*(λ) (CH3 0.003 K, CH4 / CH5 0.0002 K); the reflectance uses π / E0 factors (about 1e-5 from V07A).
+  The Cimaron eye temperature is 24.52 °C in both formats; the navigation differs by about 0.4 km (V07 updated the navigation).
 
 ## True color correction check
 

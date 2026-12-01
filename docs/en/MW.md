@@ -82,7 +82,7 @@ satima/mw/          MW code
   grid.py             output grid
 sensors/mw/         readers (only files with '-' in the name are loaded)
   PPS-L1C.py  GMI-L1B.py  TMI-L1B.py  pps_common.py
-  AMSR2-L1B.py  AMSR3-L1B.py  AMSRE-L1B.py  amsr_common.py  MWRI-L1.py  MWRI-L1C.py
+  AMSR-L1B.py  AMSR2-L1B.py  AMSR3-L1B.py  AMSRE-L1B.py  amsr_common.py  MWRI-L1.py  MWRI-L1C.py
   SSMIS-SDR.py  SSMIS-TDR.py  SSMI-SDR.py  ATMS-SDR.py  AMSUA-L1B.py
 colormap/           colormaps (.cmap, unit K; the three families share the same folder)
 data/  plot/        default data and output directories
@@ -295,6 +295,7 @@ At a gap the spacing between adjacent scans exceeds the normal value, so it is l
 | `TMI-L1B` | `1B.TRMM.TMI.*.nc` / `.HDF5` | TRMM TMI 1B from NASA PPS (`.../gpmdata/YYYY/MM/DD/1B/`) or GES DISC; same structure as GMI 1B: S1 10.65 GHz, S2 19.35 / 21.3 / 37.0 GHz, S3 85.5 GHz |
 | `AMSR2-L1B` | `GW1AM2_*_L1SGBTBR_*.h5` | 6.925\~89 GHz. The file only has the latitude / longitude of 89A / 89B; those of each low-frequency band are derived from 89A with the co-registration parameters A1, A2 in the file header (the formula is in the reader's notes) |
 | `AMSRE-L1B` | `PM1AME_*_L1SGBTBR_*.h5` | L1B of Aqua AMSR-E, the version reprocessed by JAXA into the **AMSR2 format** (G-Portal). The structure and the derivation of the low-frequency latitude / longitude are the same as for AMSR2; there is no 7.3 GHz; the A scan of 89 GHz failed from 2004/11, and only the B scan is used automatically. The old HDF4 format is not supported |
+| `AMSR-L1B` | `A2AMS*_P01B*` | ADEOS-II AMSR L1B (JAXA, HDF4): 6.925\~36.5 GHz V/H, 50.3 / 52.8 GHz V, 89 GHz A / B. The latitude / longitude in the file are off by about one 89A sample along the scan and are corrected when read (see "ADEOS-II AMSR" below) |
 | `AMSR3-L1B` | `GGWAM3_*1BTBB*.nc` | 6.925\~183 GHz (adds 10.25, 165.5, 183.31±3 / ±7 GHz); each band carries its own latitude / longitude |
 | `MWRI-L1` | `FY3?_MWRI?_*_L1_*.HDF` | FY-3A\~D MWRI: 10.65\~89 GHz V/H, 10 channels, one set of latitude / longitude. FY-3F/H MWRI-II: also 50.3\~53.75 GHz V/H and four 118.75 GHz channels (22 in total); FY-3G MWRI-RM: plus 165.5 and 183.31 GHz (26 in total); window and sounding channels each have their own latitude / longitude (see "Fengyun-3 MWRI" below) |
 | `MWRI-L1C` | `FY3?_MWRI?_ORBT_L2_MIP_*.L1c` | FY-3D MWRI orbital L1c (NSMC data-assimilation product): binary, one 152-byte record per sample, 266 samples per scan; same 10 channels as MWRI-L1 |
@@ -306,6 +307,20 @@ At a gap the spacing between adjacent scans exceeds the normal value, so it is l
 
 Details of the file structure of each format are written in the notes at the top of each reader. TDR is antenna temperature (no antenna pattern correction; it differs from brightness temperature by a few K),
 and such channels are marked `TA` in the menu; PCT and RGB can still be made, but the values are slightly off.
+
+### ADEOS-II AMSR
+
+* The file has no latitude / longitude of its own for the low frequencies; JAXA documents them as the odd-numbered 89A samples
+  (0-based sample 2i). There is no per-scan time either (the header start and end times are divided evenly, about 1.5 s per scan).
+* Navigation correction: the correlation between the brightness temperature and a GSHHS land/sea mask on orbit 352 of 2003/09/13
+  (descending, 85°N\~86°S) peaks at (in 89A samples): 6.925 GHz at 89A sample 2i−0.75, 10.65 GHz 2i−1.25, 18.7 / 23.8 / 36.5 GHz
+  2i−1.5, 50.3 / 52.8 GHz 2i−1.25, 89A at sample i−1.125 and 89B at i−1.25 (about 5\~7 km); the correlation rises from 0.40\~0.63 to
+  0.51\~0.74. The same method applied to AMSR2 (JAXA's co-registration) finds offsets within ±0.25 samples. Split into five latitude
+  bands, the best 89A shift ranges over −0.5\~−1.25 samples, so 1\~2 km errors may remain after the correction. Only one orbit has been
+  checked.
+* Independent check: against the Isabel eye center of the simultaneous GLI (10.8 µm), AMSR 89 GHz differs east-west by 5.5\~7.7 km
+  before and 0.7\~2 km after the correction; the north-south difference of about 0.19° should be parallax from the different viewing
+  geometries (89 GHz scattering comes from the ice layer around 8 km).
 
 ### Fengyun-3 MWRI
 
@@ -365,6 +380,7 @@ are all in one and the same format, and the single reader `PPS-L1C` covers them 
 |---|---|---|---|---|
 | SSM/I | F08, F10, F11, F13, F14, F15 | 1987\~ | 19V/H, 22V, 37V/H, 85V/H | F14 1998/10/13 |
 | TMI | TRMM | 1997\~2015 | 10V/H, 19V/H, 21V, 37V/H, 85V/H | 1998/10/13 |
+| AMSR | ADEOS-II | 2003 | 6.9\~89 GHz V/H, 50.3 / 52.8 GHz V | 2003/09/13 |
 | AMSR-E | Aqua | 2002\~2011 | 10\~89 GHz V/H | 2008/09/12 |
 | SSMIS | F16, F17, F18, F19 | 2005\~ | 19\~183 GHz | F16 2017/09/06, F18 2026/10/20 |
 | AMSR2 | GCOM-W1 | 2012\~ | 10\~89 GHz V/H | 2025/09/22 |

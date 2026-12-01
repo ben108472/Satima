@@ -82,7 +82,7 @@ satima/mw/          MW 的程式
   grid.py             輸出格點
 sensors/mw/         讀取器 (檔名有 '-' 的才會被載入)
   PPS-L1C.py  GMI-L1B.py  TMI-L1B.py  pps_common.py
-  AMSR2-L1B.py  AMSR3-L1B.py  AMSRE-L1B.py  amsr_common.py  MWRI-L1.py  MWRI-L1C.py
+  AMSR-L1B.py  AMSR2-L1B.py  AMSR3-L1B.py  AMSRE-L1B.py  amsr_common.py  MWRI-L1.py  MWRI-L1C.py
   SSMIS-SDR.py  SSMIS-TDR.py  SSMI-SDR.py  ATMS-SDR.py  AMSUA-L1B.py
 colormap/           色表 (.cmap，單位 K；三類共用同一個資料夾)
 data/  plot/        預設的資料與輸出目錄
@@ -295,6 +295,7 @@ ATMS 一個檔只有 32 秒，不走這個詢問：讀取器直接把同衛星�
 | `TMI-L1B` | `1B.TRMM.TMI.*.nc` / `.HDF5` | NASA PPS (`.../gpmdata/年/月/日/1B/`) 或 GES DISC 的 TRMM TMI 1B；結構同 GMI 1B：S1 10.65 GHz、S2 19.35 / 21.3 / 37.0 GHz、S3 85.5 GHz |
 | `AMSR2-L1B` | `GW1AM2_*_L1SGBTBR_*.h5` | 6.925\~89 GHz。檔案只有 89A / 89B 的經緯度，低頻各頻段的經緯度用檔頭的 co-registration 參數 A1、A2 由 89A 推算 (公式見讀取器說明) |
 | `AMSRE-L1B` | `PM1AME_*_L1SGBTBR_*.h5` | Aqua AMSR-E 的 L1B，JAXA 重新處理成 **AMSR2 格式** 的版本 (G-Portal)。結構與低頻經緯度的推算同 AMSR2；沒有 7.3 GHz；89 GHz 的 A 掃描 2004/11 起故障，自動只用 B 掃描。舊的 HDF4 格式不支援 |
+| `AMSR-L1B` | `A2AMS*_P01B*` | ADEOS-II AMSR 的 L1B (JAXA，HDF4)：6.925\~36.5 GHz V/H、50.3 / 52.8 GHz V、89 GHz A / B。檔內經緯度沿掃描方向偏了約一個 89A 取樣點，讀取時修正 (見下方「ADEOS-II AMSR」) |
 | `AMSR3-L1B` | `GGWAM3_*1BTBB*.nc` | 6.925\~183 GHz (多了 10.25、165.5、183.31±3 / ±7 GHz)；每個頻段自帶經緯度 |
 | `MWRI-L1` | `FY3?_MWRI?_*_L1_*.HDF` | FY-3A\~D MWRI：10.65\~89 GHz V/H 共 10 個頻道，一組經緯度。FY-3F/H MWRI-II：另有 50.3\~53.75 GHz V/H 與 118.75 GHz 4 個頻道 (共 22 個)；FY-3G MWRI-RM：再加 165.5、183.31 GHz (共 26 個)；窗區與探測頻道各有一組經緯度 (見下方「風雲三號 MWRI」) |
 | `MWRI-L1C` | `FY3?_MWRI?_ORBT_L2_MIP_*.L1c` | FY-3D MWRI 軌道 L1c (NSMC 數據同化支撐產品)：二進位，每個觀測點一筆 152 bytes、每條掃描 266 點；10 個頻道同 MWRI-L1 |
@@ -306,6 +307,18 @@ ATMS 一個檔只有 32 秒，不走這個詢問：讀取器直接把同衛星�
 
 各格式的檔案結構細節寫在各讀取器開頭的說明。TDR 是天線溫度 (未做天線場型修正，與亮溫差數 K)，
 選單中頻道會附註 `TA`；仍可做 PCT 與 RGB，但數值略有偏差。
+
+### ADEOS-II AMSR
+
+* 檔內沒有低頻自己的經緯度，JAXA 的說明是低頻在 89A 的奇數點 (0 起算第 2i 點)；也沒有逐條掃描的時間
+  (由檔頭起訖時間均分，每條約 1.5 秒)。
+* 定位修正：以 2003/09/13 第 352 軌 (降軌，85°N\~86°S) 的亮溫與 GSHHS 海陸遮罩的相關，找相關最高的位置 (89A 取樣點)：
+  6.925 GHz 在 89A 第 2i−0.75 點、10.65 GHz 2i−1.25、18.7 / 23.8 / 36.5 GHz 2i−1.5、50.3 / 52.8 GHz 2i−1.25，
+  89A 在第 i−1.125 點、89B 在 i−1.25 點 (約 5\~7 km)；相關係數由 0.40\~0.63 提高到 0.51\~0.74。
+  同一方法用在 AMSR2 (JAXA 的 co-registration) 時偏差在 ±0.25 點內。依緯度分五段時 89A 的最佳位移在 −0.5\~−1.25 點，
+  修正後仍可能有 1\~2 km 的誤差。只檢驗過一軌。
+* 獨立檢驗：同時觀測的 GLI (10.8 µm) 的 Isabel 眼心，東西方向與 AMSR 89 GHz 相差 5.5\~7.7 km (修正前) → 0.7\~2 km (修正後)；
+  南北約差 0.19°，應是兩者觀測角度不同的視差 (89 GHz 的散射在約 8 km 高的冰晶層)。
 
 ### 風雲三號 MWRI
 
@@ -361,6 +374,7 @@ NASA PPS 封存 (`arthurhouhttps.pps.eosdis.nasa.gov/gpmdata/年/月/日/1C/`，
 |---|---|---|---|---|
 | SSM/I | F08、F10、F11、F13、F14、F15 | 1987\~ | 19V/H、22V、37V/H、85V/H | F14 1998/10/13 |
 | TMI | TRMM | 1997\~2015 | 10V/H、19V/H、21V、37V/H、85V/H | 1998/10/13 |
+| AMSR | ADEOS-II | 2003 | 6.9\~89 GHz V/H、50.3 / 52.8 GHz V | 2003/09/13 |
 | AMSR-E | Aqua | 2002\~2011 | 10\~89 GHz V/H | 2008/09/12 |
 | SSMIS | F16、F17、F18、F19 | 2005\~ | 19\~183 GHz | F16 2017/09/06、F18 2026/10/20 |
 | AMSR2 | GCOM-W1 | 2012\~ | 10\~89 GHz V/H | 2025/09/22 |

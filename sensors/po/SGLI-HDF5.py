@@ -40,9 +40,12 @@ SGLI-HDF5 — GCOM-C SGLI L1B (HDF5)
   - 轉換表不限定在執行目錄
   - 中心時間：取最接近輸入中心點的像元，用該列的 Line_tai93 (已扣閏秒) 加上該頻道的焦平面時間差
     (原本以 Scene_start/end_time 依裁切範圍的中間列線性推算)
-  - 注意：TI01 與 TI02 目前共用同一個轉換表 (同原程式)
+  - TI02 改用轉換表自己的欄位：sgli_r2tfl_pfm_400.dat 每列為 TI01 的 (輻亮度, 亮溫) 與 TI02 的 (輻亮度, 亮溫)，
+    原程式兩個頻道都用 TI01 的前兩欄，TI02 在 300 K 偏低 4.8 K、200 K 偏高 4.2 K，暖洋面的分裂窗差 (TI01 − TI02)
+    變成 6.6 K (正確約 3 K；2024-10-07 Milton 的 IRS 檔)。三次樣條改為線性內插 (表的間隔 0.003 W m-2 sr-1 µm-1)，表外為 NaN
 """
 import os
+import re
 from datetime import datetime
 from glob import glob
 
@@ -54,6 +57,7 @@ from satima.core.colormaps import ask_colormaps
 from satima.core.i18n import tr
 
 CONVERSION_TABLE = os.path.join('conversion_table', 'sgli_r2tfl_pfm_400.dat')
+TI_TABLE_COLUMNS = {'TI01': 0, 'TI02': 2}        # 轉換表中各頻道 (輻亮度, 亮溫) 的第一欄
 MISSING_DN = 16383        # Lt 的 DN (bit 0–13)：16383 = 缺值、16382 = 飽和 (見各 Lt 的屬性說明)
 SATURATION_DN = 16382
 VNR_CHANNELS = {i: 'VN%02d' % i for i in range(1, 12)}
@@ -107,6 +111,21 @@ def make_truecolor(stack, mode):
     return rgb
 
 
+def _scene_time(attrs, key):
+    """Global_attributes 的 Scene_start_time / Scene_end_time ('20261021 01:58:42.305') -> datetime；沒有時 None。"""
+    if key not in attrs:
+        return None
+    v = np.atleast_1d(attrs[key])[0]
+    v = v.decode('latin1') if isinstance(v, bytes) else str(v)
+    try:
+        return datetime.strptime(v.strip()[:21], '%Y%m%d %H:%M:%S.%f')
+    except ValueError:
+        try:
+            return datetime.strptime(v.strip()[:17], '%Y%m%d %H:%M:%S')
+        except ValueError:
+            return None
+
+
 # ===== 單一檔案 =====
 class SgliFile:
 
@@ -124,6 +143,8 @@ class SgliFile:
         if self.kind == 'VNR':
             if rescode == 'K':
                 self.res = 'VIS/NIR:1000m', ['1000M', '1000M']
+            elif rescode == 'L':
+                self.res = 'VIS/NIR:1000m (re-sampling)', ['1000M', '1000M']
             elif rescode == 'Q':
                 self.res = 'VIS/NIR:250m', ['250M', '250M']
         elif self.kind == 'IRS':
@@ -145,6 +166,22 @@ class SgliFile:
             self.time = datetime.strptime(time, '%Y%m%d%H%M')
         else:
             self.time = datetime.strptime(self.fullname[7:19], '%Y%m%d%H%M')
+        # 場景的實際起訖時間 (Global_attributes)；相鄰場景才接得起來，不會誤判缺檔
+        self.end = None
+        try:
+            with h5py.File(self.fullname, 'r') as h:
+                ga = h['Global_attributes'].attrs
+                t0, t1 = (_scene_time(ga, k) for k in ('Scene_start_time', 'Scene_end_time'))
+        except OSError as err:
+            m = re.search(r'eof = (\d+).*stored_eof = (\d+)', str(err))
+            if m:
+                raise ValueError(tr('檔案不完整 (只有 %.1f / %.1f MB，下載中斷？)', 'incomplete file (%.1f of %.1f MB; '
+                                    'interrupted download?)') % (int(m.group(1)) / 1e6, int(m.group(2)) / 1e6))
+            raise
+        if t0:
+            self.time = t0
+        if t1 and t1 > self.time:
+            self.end = t1
 
     def __lt__(self, other):
         return self.time < other.time
@@ -217,16 +254,12 @@ class SgliFile:
             data = dn.astype(np.float64) * slope + offset
             data[missing] = np.nan
 
-            from scipy.interpolate import CubicSpline
-            import pandas as pd
-            table = pd.read_csv(self.conversion_table(), header=None)
-            R = table.values[:, 0]
-            TB = table.values[:, 1]
-            cs = CubicSpline(R, TB)
-
-            bt = cs(data) - 273.15
-            print(bt.shape)
-
+            # 轉換表每列為 TI01 的 (輻亮度, 亮溫)、TI02 的 (輻亮度, 亮溫)；表外 (輻亮度 < 0 或超過上限) 為 NaN
+            table = np.loadtxt(self.conversion_table(), delimiter=',')
+            k = TI_TABLE_COLUMNS[channel]
+            R, TB = table[:, k], table[:, k + 1]
+            with np.errstate(invalid='ignore'):
+                bt = np.interp(data, R, TB, left=np.nan, right=np.nan) - 273.15
             return bt
 
     def bilin_2d(self, data, interval, lon_mode=False):
@@ -448,7 +481,8 @@ class SgliReader(SatReader):
         return SgliFile(name, channel=None, rescode=name[35:36], time=name[7:19])
 
     def listing(self, f):
-        return (f.satellite, 'SGLI', f.time, f.res[0])
+        # 產品欄 = 種類與解析度 (VNR / IRS、250 m / 1 km…)：不同種類、解析度的檔不能接成同一段
+        return (f.satellite, '%s %s' % (f.kind, f.res[0]), f.time)
 
     def select_band(self):
         kinds = set(f.kind for f in self.files)

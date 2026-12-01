@@ -103,13 +103,18 @@ Projection: 1.MERC  2.CYL  3.LCC
 | MERSI-HDF5 | FY-3A/B/C MERSI-1、FY-3D MERSI-II、FY-3E MERSI-LL、FY-3F/H MERSI-III、FY-3G MERSI-RM | `FY3?_MERSI_*_L1_*_{1000M,0250M,0500M}_*.HDF` + GEO1K / GEOQK / GEOHK (NSMC) | 單頻道 (250 m / 500 m / 1 km)、微光 LL (3 種縮放)、真實色 (General / CIRA / Worldview) |
 | VIRR-HDF5 | FY-3A/B/C VIRR | `FY3?_VIRRX_GBAL_L1_*_1000M_MS.HDF` (+ FY-3C 的 GEOXX) | CH1–CH10：CH3–CH5 亮溫，其餘反射率；真實色 (General / CIRA / Worldview) |
 | AVHRR-L0 | TIROS-N~NOAA-19 AVHRR/1、/2、/3 | HRPT 原始框 (Level 0)：接收站收錄的 `.raw` / `.raw.xz` 等、千葉大學的 `.l0.bz2` / `.gi.bz2`，可直接放 `.tar`；**依內容辨識**；定位需要 TLE | 同 AVHRR-L1B |
+| GLI-L1B | ADEOS-II GLI | JAXA 的 HDF4：1 km `A2GL1*_PV1B*` (VNIR)、`_PS1B*` (SWIR)、`_PM1B*` (MTIR) 與 250 m `A2GL2*_P01B*`；相鄰場景自動接成一段 | 1 km：可見光 9 個、SWIR 6 個、亮溫 ch30–36、真實色 (13/8/5)；250 m：ch20–23、28、29、真實色 (22/21/20) |
+| VIRS-L1B | TRMM VIRS | NASA PPS：`1B.TRMM.VIRS.*.V07A.HDF5`、`.V08A.nc` 與舊的 `1B01.*.7.HDF` (HDF4) | CH1、CH2 反射率，CH3–CH5 亮溫 |
 | MODIS-L0 | Aqua、Terra MODIS | Level 0 封包 (PDS)：LAADS 的 `MYD00F` / `MOD00F.*.001.PDS(.bz2/.xz)`、接收站的 `P1540064*` / `P0420064*.PDS`；**依內容辨識**；定位需要 TLE；定標查找表以 `tools/fetch_modis_luts.py` 下載 (`[modis] lut` 選 C6.1 / C7 / OC) | 熱紅外 (日夜)、反射 B1–B19、B26 與真實色 (白天) |
 
 SGLI 的 VN07 / VN10 是高增益 (海色) 頻道，雲上約在反射率 0.16 / 0.13 就飽和，VN08 約 0.49 飽和；畫雲請用 VN11 (868.5 nm)。
+SGLI 的 TI02 原本誤用 TI01 的亮溫換算欄位 (300 K 偏低 4.8 K、200 K 偏高 4.2 K)，2026/12/01 修正；修正後暖洋面的分裂窗差
+TI01 − TI02 約 2.8 K (原本 6.6 K)。2024/10/07 Milton 的檔以海岸線檢驗定位：VN11 與 SW03 的偏差 0.03\~0.23 km (小於一個 250 m 像元)；
+1 km 的 SW01 與 250 m 網格的對位正確 (第 i 列 = 250 m 的第 4i\~4i+3 列)。
 
 各格式的起訖時間：VIIRS、METimage、AVHRR-NAT、OLCI、SLSTR 取自檔名；MODIS、MERSI、VIRR 檔名只有起始時間，以標稱的 5 分鐘計；
 AVHRR-NC、SGLI 的檔名沒有結束時間，列表只顯示起始時間 (間隔 10 分鐘內的檔仍會接成一段)。AVHRR-NAT、AVHRR-NC 一次只讀一個檔。
-MVISR、AVHRR-NSMC、AVHRR-L1B 的起訖時間取自檔案的表頭 (精確到毫秒)。AVHRR-L0 的起訖時間取自框的時間碼與框數。
+MVISR、AVHRR-NSMC、AVHRR-L1B 的起訖時間取自檔案的表頭 (精確到毫秒)；GLI、VIRS 也取自檔頭。AVHRR-L0 的起訖時間取自框的時間碼與框數。
 
 ### VIIRS 的檔案
 
@@ -485,6 +490,30 @@ MVISR、AVHRR-NSMC、AVHRR-L1B 的起訖時間取自檔案的表頭 (精確到�
   - Terra C7 (同上兩個 granule；查找表 V7.0.20.20)：反射 22 個波段只差四捨五入、填值代碼 100% 相同；熱紅外 B20\~B36 中間 50 次
     掃描全部 0.289 個間距 (只差四捨五入，含 MWIR、PC 串音與掃描頭尾的 frame)，L0 與官方的有效像元完全一致。以 K 計時夜間
     B20\~B23 為 0.14\~0.25 K (C6.1 也一樣)：颱風冷雲頂的 3.7\~4.5 µm 輻射很小，一個整數化間距換成溫度就很大，不是定標差異。
+
+### ADEOS-II GLI (GLI-L1B)
+
+* 2003/09/13 第 352 軌的 Isabel 颶風 (1 km 兩個場景、250 m 一個場景) 驗證；樣本在 `D:\github\ADEOS-2`。
+* 資料值：低 13 位元為 DN，0xC000 為缺值，最高位元為飽和。雙增益頻道 (ch4、5、7、8) 依 DN >= 4096 判斷高增益
+  (L = (DN − 4096) × gsys[高])，否則為一般增益 (L = DN × gsys[一般])；解碼方式取自 JAXA 的範例程式 glismap_v24.f。
+  這個場景約 60% 的像元 (海面) 為高增益，雲為一般增益，雲頂反射率 0.95\~0.98。
+* 只有高增益的海色頻道 (2、3、6、9\~12、14、16、18) 雲上幾乎全部飽和 (60\~98%)，不列出。
+  250 m 的 ch22 (0.66 µm) 在反射率約 0.3 就飽和 (這個場景 20% 的像元)，單頻道畫成最亮，
+  真實色以同一像元未飽和頻道的最大值代替 (雲保持白色；雲的右緣仍有細的青色拖影，是偵測器飽和後恢復較慢)。
+* 反射率 = π L d² / F0，F0 為 GLI 校正小組以頻譜響應加權 Thuillier 2002 的值 (gli_f0.html)。
+* 亮溫：JAXA 的對照表 gli_t2rfl_ABmean.dat 擬合成 T = A + B·T*(λ)，200 K 以上誤差 < 0.01 K。
+  JAXA EORC 網站維護中，這些檔案取自 Internet Archive (suzaku.eorc.jaxa.jp/GLI/cal/res/ 的 2004\~2005 年存檔)；
+  若改用矩形頻帶近似會差 0.2\~0.7 K。Isabel 眼溫 (10.8 µm) 19.0 °C。
+* 定位：區塊點 (每 12 個像元 / 列) 的雙線性內插 (檔內的仿射係數即區塊四角的雙線性)。與同時觀測的 AMSR 比對，
+  眼心在東西方向相差 0.7\~2 km (AMSR 修正後)。
+
+### TRMM VIRS (VIRS-L1B)
+
+* 2006/10/29 第 51018 軌 (Cimaron) 的 V7 (HDF4)、V07A (HDF5)、V08A (netCDF-4) 三種檔驗證；樣本在 `D:\github\TRMM`。
+* V07 / V08 直接取用 Tb 與 reflectance (reflectance 已除 cos(太陽天頂角)，乘回成與 AVHRR 等相同的定義)。
+* V7 只有輻亮度：與 V07A 的輻亮度完全相同 (比值 1.00000)，所以用 V07A 檔內輻亮度與 Tb 的關係擬合
+  T = A + B·T*(λ) (CH3 0.003 K、CH4 / CH5 0.0002 K)，反射率用 π / E0 係數 (與 V07A 相差約 1e-5)。
+  兩種格式的 Cimaron 眼溫都是 24.52 °C；定位相差約 0.4 km (V07 更新了定位)。
 
 ## 真實色校正檢查
 
