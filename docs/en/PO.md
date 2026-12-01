@@ -55,8 +55,10 @@ Image title: Haikui
 | Range warning | `[general] range_warning`: when the half-width exceeds this value, a reminder about memory use is given | PO |
 | Merging of long files | `[swath] merge`, `merge_gap` | PO |
 | Eye temperature | `[eyetemp] enable / radius_deg / legacy_counts` | PO |
+| AVHRR navigation from the TLE | `[tle] station_l1b` (station 1b files), `[tle] gac` (GAC of NOAA-15 and later); both on by default, false = use the navigation in the file | PO |
+| HRPT reception error repair | `[hrpt] repair = true`: correction only while reading AVHRR-L0 (bits flipped back, realignment, time codes), no estimated values; off by default | PO |
 | Colormap menu | `[colormap] ir / wv`; items can be added, removed or reordered | PO |
-| Per-format settings | `[readers.<format>.<section>]`, e.g. `[readers.MODIS-HDF4.general] data_dir = "D:/modis"` | any |
+| Per-format settings | `[readers.<format>.<section>]`, e.g. `[readers.MODIS-L1B.general] data_dir = "D:/modis"` | any |
 
 Examples of default file names: `Haikui.JPSS-1.VIIRS.I5.BD.202608190028Z.png`; the second image in dpi mode `S-NPP.VIIRS.I1.202305260403Z.500DPI.png`
 
@@ -88,7 +90,7 @@ Every sample of the swath carries its own latitude / longitude. The two image mo
 | Script | Satellite / sensor | Files | Products |
 |---|---|---|---|
 | VIIRS-HDF5 | S-NPP, NOAA-20/21 VIIRS | `SV*_ops.h5` + GMTCO / GITCO / GDNBO (or GMODO / GIMGO); CLASS packaged files can also be read | Single channels, DNB (4 scalings), TrueColor-M / TrueColor-I |
-| MODIS-HDF4 | Terra, Aqua MODIS | `MOD02*/MYD02*` + MOD03/MYD03 | Thermal infrared, visible, true color (RGB / CORR / WV) |
+| MODIS-L1B | Terra, Aqua MODIS | `MOD02*/MYD02*` + MOD03/MYD03: C6.1 (`.061.*.hdf`) and C7 (`.007.*.nc`, listed as C7) | Thermal infrared, all reflective bands (the 1 km file has B8–B19, B26 and B1–B7 aggregated), true color (RGB / CORR / WV) |
 | AVHRR-NAT | Metop-A/B/C AVHRR/3 | `AVHR_*_1B_*.zip` (EPS native) | CH1–CH5 |
 | AVHRR-NC | Metop-A/B/C AVHRR/3 | `W_XX-EUMETSAT-...METOP*.nc` | CH1–CH5 |
 | METimage-NC | Metop-SG METimage (VII) | `*VII-1B*.zip / .nc` | 20 channels, true color (General / CIRA / Worldview) |
@@ -101,6 +103,7 @@ Every sample of the swath carries its own latitude / longitude. The two image mo
 | MERSI-HDF5 | FY-3A/B/C MERSI-1, FY-3D MERSI-II, FY-3E MERSI-LL, FY-3F/H MERSI-III, FY-3G MERSI-RM | `FY3?_MERSI_*_L1_*_{1000M,0250M,0500M}_*.HDF` + GEO1K / GEOQK / GEOHK (NSMC) | single channels (250 m / 500 m / 1 km), low-light LL (3 scalings), true color (General / CIRA / Worldview) |
 | VIRR-HDF5 | FY-3A/B/C VIRR | `FY3?_VIRRX_GBAL_L1_*_1000M_MS.HDF` (+ GEOXX for FY-3C) | CH1–CH10: CH3–CH5 brightness temperature, the rest reflectance; true color (General / CIRA / Worldview) |
 | AVHRR-L0 | TIROS-N~NOAA-19 AVHRR/1, /2, /3 | HRPT raw frames (Level 0) recorded by a receiving station: `.raw`, `.raw.xz` etc., Chiba University `.l0.bz2` / `.gi.bz2`, also inside a `.tar`; **detected by content**; navigation needs TLEs | as AVHRR-L1B |
+| MODIS-L0 | Aqua, Terra MODIS | Level 0 packets (PDS): LAADS `MYD00F` / `MOD00F.*.001.PDS(.bz2/.xz)`, direct-broadcast `P1540064*` / `P0420064*.PDS`; **detected by content**; navigation needs TLEs; calibration LUTs via `tools/fetch_modis_luts.py` (`[modis] lut` picks C6.1 / C7 / OC) | thermal IR (day and night), reflective B1–B19, B26 and true color (day) |
 
 VN07 / VN10 of SGLI are high-gain (ocean color) channels that saturate over cloud at a reflectance of about 0.16 / 0.13, and VN08 saturates at about 0.49; to plot clouds use VN11 (868.5 nm).
 
@@ -298,6 +301,16 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
   Scan lines with invalid navigation, or navigation discontinuous with the neighbouring lines, are masked.
   LAC/HRPT station products (Chiba etc.) are navigated from the TLE when one is available (as in AVHRR-L0; the navigation inside the files
   is 4\~11 km off the coastlines); `[tle] station_l1b = false` in `Satima-PO.toml` keeps the navigation in the file.
+  - GAC pixel n (0-based) is in fact the average of LAC samples 5n\~5n+3 (centre 5n+1.5), confirmed bit for bit against LAC / HRPT of
+    the same orbit (NOAA-11, 15 and 19 alike), not 5n−2\~5n+1 (1-based, centre 5n+3.5) as written in the POD Guide.
+  - GAC of NOAA-15 and later (KLM format) is also navigated from the TLE by default (`[tle] gac`): the navigation in CLASS GAC files uses
+    the Guide's position and, checked against coastlines (4 orbits of NOAA-15/18/19 in 2006 and 2013), is shifted about 2 LAC pixels
+    along the scan: 1.5\~2 km at nadir, 4\~9 km at the scan edges. With the TLE (the 1b times already include NOAA's clock correction)
+    the median total displacement from the coastlines drops from 1.6\~4.8 km to 0.8\~1.3 km, better in all four orbits.
+  - The navigation in CLASS LAC files is within about 0.5\~1 km of the coastlines, no worse than the TLE, and is kept.
+  - GAC of NOAA-14 and earlier (POD format) keeps the navigation in the file: with the TLE, 3 of 5 NOAA-9/10/11 orbits were better,
+    1 about the same and NOAA-11 1994 worse (3.5 vs 1.6 km). The older satellites have no fitted attitude parameters, and their time
+    codes contain clock errors of about 0.5 s.
 * Time: damaged time codes are replaced by the expected time. They are common at the start of Chiba files; CLASS files have
   occasional errors too, e.g. a day number of 19. Lines around data gaps are not flagged; scan-line numbers are unreliable at gaps
   and are not used.
@@ -339,8 +352,9 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
     Subfolders up to two levels below the data folder are searched too. A file present both in a `.tar` and in a folder is listed once.
   - Detected by the frame sync, not by the file name. The satellite comes from the spacecraft address in the ID word (AAPP's table,
     TIROS-N\~NOAA-19; addresses used by more than one satellite are resolved by year); `noaa18`, `n14` and the like in the path take precedence.
-  - Raw frames carry no year: it is taken from a date in the path (`2003-02-04/`, `20130811.063140.noaa18.raw.xz`), otherwise from the
-    modification time of the file (or tar member).
+  - Raw frames carry no year: it is taken from a date in the path including the name of the data folder itself (`2003-02-04/`,
+    `20130811.063140.noaa18.raw.xz`), otherwise from the modification time of the file (or tar member), with a reminder when drawing
+    (copied or downloaded files often carry the current date).
   - Chiba University CEReS L0 (`20141007163202.n19.l0.bz2`, `n1297121720.gi.bz2`): 16-bit big-endian words after a 240-byte ANSI tape label
     (`vol1` + `hdr1` + `hdr2`, 80 bytes each), which is skipped. The year comes from the file name: a date followed directly by the time
     (`yyyymmddhhmmss`), or `n` + satellite number + `yymmddhh` (used only when none of the original forms matches, so paths that were
@@ -351,7 +365,13 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
   - TLEs are read from `[tle] dir` in `Satima-PO.toml` (default `tle/`, including subfolders and .zip) and from the `.tle` / `.txt` files in
     the data folder; the set with the epoch closest to the observation is used, with a warning beyond `[tle] max_age` days (default 5).
     There is also a warning when the three nearest sets disagree by more than 20 km (historical archives occasionally contain
-    contradictory elements, e.g. two interleaved families 160 km apart for NOAA-9 in 1988 at CelesTrak).
+    contradictory elements).
+  - The CelesTrak historical archives of 1986/10\~1990/01 contain a batch of element sets whose second-derivative field on line 1 is
+    the non-standard `0+0` (TIROS-N, NOAA-6\~11). Their epoch is late by TAI−UTC (23\~25 s), which puts the satellite about 150 km
+    behind. Compared with standard-format sets within 3 days (about 2200 sets), all of them from 1986/10 to 1989/06 are late; from
+    1989/07 most are correct and only a few days are still late. The epoch is corrected when the TLEs are read (always before 1989/07;
+    after that only when a comparison with standard-format sets shows the offset), with a note when such a set is used. Checked with
+    CLASS GAC of NOAA-9 / NOAA-10 against coastlines: after the correction the position agrees with the 1b navigation within 0.3 s.
   - TLEs are not shipped with the program: run `python tools/fetch_spacetrack_tle.py` to download them from Space-Track (free account;
     put the account and password in `.spacetrack` in your home folder (`identity = …` and `password = …`, or just the account and the
     password on two lines), or in the environment variables `SPACETRACK_IDENTITY` / `SPACETRACK_PASSWORD`). The files go to
@@ -388,6 +408,38 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
 * Time: damaged time codes are repaired as in AVHRR-L1B. These frames are treated as missing: fewer than 4 matching sync words, flagged as
   test signal in the KLM ID word, or a repeat of the previous frame (same time code and minor frame number; as in AAPP).
   Reception gaps (e.g. about 90 frames missing between 00:59:59 and 01:00:14 in the 2003/02/04 NOAA-17 pass) show up as a band without data.
+* Repair while reading (`[hrpt] repair = true` in `Satima-PO.toml`, off by default): correction only, no estimated values (no predictions,
+  no interpolation, missed scans are not filled).
+  - Time codes: good ones are kept; damaged ones are placed between the good frames by bit distance (including inverted and ±3-bit
+    slipped readings; `hrpt_repair.Timing`), so frames next to a reception gap are not misplaced (the normal method interpolates the
+    median residual, which stretches damaged frames into the gap and makes it look narrower than it is); frames that cannot be placed
+    are not used. A test-signal bit wrong in a single KLM frame no longer drops it (majority of the 11 surrounding frames).
+  - Image (only the scan lines used for the map): dropped frames are realigned and bit errors are flipped back; values known to be wrong
+    that cannot be restored (low-confidence bit repairs, segments that still disagree after realignment, spikes and bumps) become
+    missing. Method and validation as `tools/repair_hrpt.py --strict` below.
+  - Time: about 0.06 s per scan line for 2006/10/29 NOAA-15 (about 50 s for 1° around the eye, about 2 minutes for 7°×12°).
+* Repairing reception errors into a new file: `python tools/repair_hrpt.py <raw frames> -o <folder> [--gac <CLASS GAC of the same orbit>]` writes repaired
+  raw frames (into `<folder>/<observation date>/`, with the file time set to the observation time) that Satima reads as usual; the input is not changed.
+  - Bit errors (one or two flipped bits, maximum a posteriori), dropped frames (realigned after whole-segment inversion and bit slips),
+    the scan positions of damaged time codes, single-pixel spikes and 1\~2-pixel bumps (treated as real features when the companion
+    channels deviate the same way).
+  - With a GAC (KLM 10-bit): the GAC keeps one scan in three and averages the first 4 of every 5 samples, so it matches the HRPT bit for
+    bit (time offset, starting sample and rounding are found automatically). It serves as time anchors, constrains the group sums, finds
+    damaged segments and fills missed scans (GAC lines plus detail from the HRPT lines above and below, other scans interpolated; by
+    default only scans next to an observation are filled).
+  - `--strict`: correction only; values known to be wrong that cannot be restored become missing, no interpolation, no missed scans
+    inserted. `--utc`: adds the clock offset found from the GAC to the time codes.
+  - Validation (2006/10/29 NOAA-15, super typhoon Cimaron, CLASS GAC as the truth): correct values changed into wrong ones < 0.01%
+    for CH1/2/4/5, about 0.05% for CH3B; in the noisy band near the eye (bit error rate up to about 1.4%) exact agreement with the GAC
+    rises from 93.4% to 98.8% and differences >= 4 counts drop from 4.75% to 0.05%; for 13-scan gaps cut into real data, the CH4 RMS
+    at the eye is 54 counts with interpolation only and 11 with the GAC. About 5\~8 minutes per pass.
+  - Independent validation (three passes on 2013/11/07, parameters unchanged; repaired without the GAC and then compared with it, and
+    NOAA-19 pixel by pixel with the full-resolution CLASS LAC): for the clean NOAA-18/19 passes correct values changed into wrong ones
+    about 0.01% for CH3 and < 0.002% for the other channels (LAC pixel by pixel: CH3 0.002\~0.004%, others < 0.001%); in the
+    low-elevation NOAA-15 pass with many errors (about 10% of the GAC groups wrong) 55\~85% are restored and 0.01\~0.07% are changed
+    wrongly. The clock offsets found automatically (NOAA-19 −50, NOAA-18 −225, NOAA-15 −3 ms) agree with the coastline and GAC results above.
+  - A warning is printed when there are unusually many spikes and bumps (> 0.5%): usually not reception errors (e.g. the scan slips of
+    NOAA-14 on 2003/02/04, about 3.6%; ordinary passes < 0.1%), and the repair may not be appropriate.
 * Calibration:
   - IR always from the PRT blackbody temperature and the blackbody and space counts (as above). PRT coefficients: KLM Appendix D from
     NOAA-15 on; pygac values for older satellites (the same as AAPP's avhcal.txt), verified on CLASS 1b (NOAA-9/10/11/14): the blackbody
@@ -416,6 +468,114 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
   displaced or repeated segments (identical runs of values appear in neighbouring frames at drifting positions, giving stair-like stripes);
   NOAA-17 and the 2013 files < 0.5% (NOAA-15 in 2013 about 3%). The pattern fits the MIRP re-sending old scan lines when the AVHRR scan
   motor jitters, not a decoding problem; it is drawn as is for now and can raise the reported eye temperature.
+
+### Aqua / Terra MODIS Level 0 (MODIS-L0)
+
+* Purpose: periods where the official L1 is missing but the L0 still exists (e.g. 2009/11/25 14:25\~16:20Z has no MYD01/02/03 in
+  either C6.1 or C7, which contains the night pass over Typhoon Nida at peak intensity).
+* Files: LAADS `allData/61/MYD00F/<year>/<doy>/` `MYD00F.AYYYYDDD.HHMM.*.001.PDS.bz2` (`.xz` in recent years; available since 2002;
+  Earthdata account needed; Terra `MOD00F` since 2000); the `.000` file of the same name is the construction record and is not
+  needed. Detected by packet content (APID 64); the satellite comes from the file name (`MOD` / `P042` = Terra, otherwise Aqua), so
+  direct-broadcast PDS files also work. Granules close
+  in time are chained into one segment (gaps are reported as "missing N").
+* Products: thermal B20\~B36 (except B26; day and night); reflective B1\~B19 (including 13lo/13hi, 14lo/14hi) and B26 (day), as
+  ρ·cosθs, with saturated and above-scaling-range pixels drawn at full brightness (as MODIS-L1B does with the official files). The
+  band menu is laid out like the geostationary Products menu (grouped by type, name / wavelength / resolution / use aligned); the
+  numbers are the MODIS band numbers, and 13 and 14 take `13lo`, `14hi` etc. (plain 13 or 14 = lo).
+  True color (menu 0, 250 m, the same modes as MODIS-L1B: RGB / CORR / WV): B1 (250 m), B4, B3 (500 m) + solar zenith correction +
+  CREFL + B1 ratio sharpening; the solar angles (pyorbital), sensor zenith and azimuth (from the satellite position and the ground
+  point) and terrain heights (DEM) are computed here, within 0.02° and 9 m of MYD03. With the official latitudes, longitudes and
+  angles the image is 98% identical to the MODIS-L1B true color of the official files (at most 1 gray level apart); with the L0's own
+  navigation, Luzon in 2026 is 81% identical and 92% within 2 gray levels.
+  Only the scans inside the map area are calibrated (the 1 km navigation is computed first to find them), so a chain of three
+  granules only processes what is needed.
+* Download: `python tools/fetch_laads.py -o <folder> <names or wildcards> ...` fetches L0 / L1B / MYD03 (C6.1 and C7) from LAADS;
+  an Earthdata token is needed (https://urs.earthdata.nasa.gov -> Generate Token, saved in `.earthdata_token` in the home folder
+  or the environment variable `EARTHDATA_TOKEN`; it is never printed); `--list` only lists the files and sizes (no token needed).
+* Tables (`conversion_table/MODIS/`; `*.hdf`, `*.nc` and `dem/` are not version-controlled):
+  - Calibration LUTs `MYD02_Emissive/Reflective/QA_LUTs.V*`: `python tools/fetch_modis_luts.py` downloads all three kinds (no
+    account) and keeps older versions; `[modis] lut` in `Satima-PO.toml` picks one:
+    | `lut` | Source | Matches | Size |
+    |---|---|---|---|
+    | `"C6.1"` (default) | MCST `V6.2.*.hdf` | the LAADS 061 L1B | 18 MB |
+    | `"C7"` | MCST `V7.*.nc` | the LAADS 007 L1B (operational since 2025) | 55 MB |
+    | `"OC"` | OB.DAAC `V6.2.1.*_OC*.hdf` | OCSSW `l1bgen_modisa` (ocean color) | 16 MB |
+    A full version number also works (e.g. `"6.2.3.57"`). MCST keeps only the latest version, so the version an official file was
+    made with (e.g. R436 from 2018) can no longer be downloaded, but the 2009 coefficients are unchanged in the new one (pixel-exact
+    agreement). The `OC` LUTs' B1\~B4 RVS and detector coefficients and every band's m1 differ from the official L1B by 0.2\~4%.
+  - `aqua_view_table.npz`, `terra_view_table.npz`: the view-vector tables (spacecraft body frame, nominal attitude) and a global 1°
+    geoid, shipped with the program; built with `tools/build_modis_view_table.py` from official MYD03 (Aqua: 2006, 2009 x2,
+    2026 x2) / MOD03 (Terra: 2009 x2) granules. The LUTs are `MYD02_*` (Aqua) and `MOD02_*` (Terra); `tools/fetch_modis_luts.py`
+    fetches both satellites (`--sat terra` for Terra only; the OB.DAAC Terra LUTs get `_OC` added to their names), and `[modis] lut`
+    applies to both.
+  - DEM (optional) `dem/dem30ARC_*.hdf`: the SDP Toolkit 30″ DEM used by the official MODIS geolocation (heights above the geoid).
+    `python tools/fetch_modis_dem.py` downloads `E60N90` by default (60°E\~180°, 0\~90°N: East Asia and the NW Pacific, 194 MB);
+    `--list` shows all 6 tiles (654 MB in total). `[modis] terrain = false` turns the terrain correction off.
+  - TLEs: as AVHRR-L0; name Aqua / Terra explicitly: `python tools/fetch_spacetrack_tle.py AQUA TERRA --from 2009 --to 2009`.
+* Decoding and calibration: ported from NASA OCSSW (V2026.6) MODIS L1A (`l1agen_modis`) and L1B (Aqua `l1bgen_modisa`, Terra
+  `l1bgen_modist`, C6.1). Packets and telemetry are the same for both satellites; Terra differs in the engineering coefficients (PFM:
+  blackbody thermistors, focal planes, mirror / cavity / instrument temperatures), the B32\~B36 PC crosstalk (the dn of the same B31
+  detector, offset by the PC_XT frames, times a coefficient is subtracted) and the SWIR out-of-band correction using B28 (Aqua: B25,
+  per the LUT).
+  - Thermal IR: the 12 blackbody thermistors, scan mirror, cavity and instrument temperatures are decoded from the engineering
+    packets; b1 is computed per scan from the blackbody and averaged over 40 scans on each side with the same mirror side (adjacent
+    granules in the data folder are used too, as in the official processing); a0, a2, RVS, emissivities, RSRs and dead detectors
+    come from the LUTs; when the Moon is in the space-view port the lowest-N frames are averaged (Moon position from a low-precision
+    ephemeris, 0.03\~0.04° from the MYD03 Moon Vector). Brightness temperatures are converted as in MODIS-L1B (OCSSW tcs/tci).
+  - Thermal electronic crosstalk (MCST L1B 6.2.3 and later): the EV and blackbody dn of B27\~B30 (PV LWIR) are corrected with a
+    quadratic in the dn of every detector of the other bands (the algorithm of the OCSSW Terra L1B; the C6.1 LUTs have non-zero
+    coefficients only from 2022, C7 for the whole mission); C7 also has an MWIR crosstalk whose receiving detectors come from the LUT:
+    on Aqua detector 1 of B20 and B22\~B25 each receives from one detector of one band; on Terra detector 8 of B22 and detectors 1 and
+    10 of B23 receive from every detector of B20 and B23\~B26, and detector 1 of B24 from detector 10 of B26. The sending EV frame is
+    offset between bands: PV LWIR (B27\~B30) -5, -8, -11, -14 (as Terra), MWIR (B20\~B26) 2, 0, 7, 9, -10, -12, -7 (fitted to the
+    official C7 with the 4 receiving detectors of Terra on 2009/11/25 00:50; holds for Aqua in 2009 and 2026; the former 0, 0, 5, 7,
+    -10, -14, -7 came from a one-band-at-a-time search stuck in a local minimum and left Aqua B25 1.2 steps off). Sending values beyond
+    the 1354 frames: the Aqua C6.1 (6.2.3) and the C7 of both satellites use the mean of the 3 edge frames on that side (inverted from
+    the official Terra C7 radiances: the value is the same for every frame past the edge, regardless of the offset; applies to the
+    PV LWIR, MWIR and PC crosstalk), and the Terra C6.1 (6.2.2, as OCSSW `l1bgen_modist`) skips the correction. With the `OC` LUTs
+    Aqua gets neither crosstalk correction (OCSSW `l1bgen_modisa` has none).
+  - Reflective: ρ·cosθs = m0 + dn*·m1·d² with instrument and focal-plane temperature corrections, time-dependent m1 and RVS, the
+    band-25 out-of-band correction for B5\~B7 and B26, and the B5-to-B26 crosstalk correction (subtracted from the L1B scaled
+    integers using B5 aggregated to 1 km); all L1B fill rules (saturation, above/below the scaling range, dead detectors, dead
+    subframes) are followed. Only day scans have values.
+* Navigation: TLE (SGP4) + the view table, intersected with the WGS84 ellipsoid raised to the geoid; with the DEM, the first
+  intersection with the terrain is found by stepping down the line of sight (as the official `GEO_terrain_correct`). Aqua L0 carries
+  no ephemeris or attitude (the S/C ancillary fields are all zero), so the attitude is taken as nominal. The TLE lags the official
+  ephemeris along track: Aqua by about 0.07\~0.2 s (0.15 s added by default), Terra by 0.035 and 0.135 s on the two 2009/11/25
+  passes (0.085 s by default); when an official M?D03 (C6.1 or C7) of the same pass (within 60 minutes) is in the data folder, its
+  ephemeris is used to fit the bias instead. Besides that, the TLE is off by about 0.1\~0.2 km
+  radially and cross-track, which changes by 0.1 km within one 5-minute granule, so correcting it from a neighboring granule's MYD03
+  is unreliable; only the along-track time is corrected.
+  - Leave-one-out check of the view table (built from 4 granules, tested on the 5th): with the official ephemeris and attitude,
+    14\~49 m mean over sea and 19\~63 m over high mountains (>1500 m) with the terrain correction; with TLEs, about 0.15\~0.19 km over
+    sea in 2009 and 0.04 km in 2026; in 2006 the high mountains improve from 1.17 km to 0.14 km with the terrain correction.
+    Terra (two granules checked against each other): 0.03 km over sea with the official ephemeris, 0.15\~0.23 km with TLEs.
+* Validation (`python tests/validate_modis_l0.py <MYD00F> <folder with official files> [--bands ...] [--lut C6.1|C7|OC]`; with
+  `--lut C7` the C7 `.007.nc` files are compared; L0 and official scans are aligned by time):
+  - C6.1 (2009/11/25 16:25 night, 03:55 day): all packet checksums good, EV times and mirror sides equal to MYD03; the 16 thermal
+    bands agree with brightness-temperature RMS ≤ 0.005 K (B21: the quantization step of the official product); the 22 reflective
+    bands differ from the official values by 0.29 quantization steps RMS (= rounding only), and **the fill codes are 100%
+    identical**; Satima images made with the official latitudes and longitudes are 99.7\~100% identical to the MODIS-L1B images of
+    the official files.
+  - C7 (the same two granules): the 22 reflective bands again differ by rounding only. In C7 the dn** upper limit is
+    dn_star_Max / (minimum RVS) (derived from the official scales and offsets, error < 3e-7), so the scaling range and the
+    saturation / above-maximum flags differ from C6.1; pixels exactly at the saturation threshold (0\~100 per band, < 0.0005%) are
+    not always flagged the same as in the official file. Thermal RMS ≤ 0.006 K (with the MWIR crosstalk B20 goes from 0.041 to
+    0.0035 K; with the corrected MWIR offsets B25 goes from 1.2 to 0.29 steps).
+  - 2026/02/12 06:45 (C6.1 and C7): thermal ≤ 0.007 K (B27 and B30 were 0.02\~0.03 K; with the 3-edge-frame mean they are 0.004 and
+    0.005 K in C7, 0.004 and 0.007 K in C6.1). The reflective bands differ by 0.4\~3 quantization steps: the official files were
+    made in near real time with the early-February LUTs, and MCST later updated m1 / RVS for that period; the old LUTs can no longer
+    be downloaded. Navigation with the MYD03-fitted TLE bias: 0.042 km over sea and 0.036 km over land (including the mountains of
+    Taiwan, with the terrain correction).
+  - Terra C6.1 (2009/11/25 13:15 night, 00:50 day; LUT V6.2.2.135): the 22 reflective bands differ by 0.289 quantization steps RMS
+    with 100% identical fill codes (the B28 SWIR correction and the B26 crosstalk included); B20\~B36 match to rounding in the middle
+    scans (the PC crosstalk takes B33 from 37 to 0.29 steps and B34 from 100 to 0.29). The Nida eye at 13:19Z: 22.580 °C from L0,
+    22.581 °C official; 99% of the band 31 image pixels are identical.
+  - Terra C7 (the same two granules; LUT V7.0.20.20): the 22 reflective bands differ by rounding only with 100% identical fill codes;
+    B20\~B36 are all at 0.289 steps in the middle 50 scans (rounding only, including the MWIR and PC crosstalk and the scan-edge
+    frames), and the valid pixels of L0 and the official file are identical. In kelvin the night B20\~B23 show 0.14\~0.25 K (so does
+    C6.1): the 3.7\~4.5 µm radiance of the cold typhoon tops is tiny, so one quantization step is a large temperature, not a
+    calibration difference.
 
 ## True color correction check
 

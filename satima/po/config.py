@@ -29,6 +29,14 @@ DEFAULTS = {
         'dir': 'tle',                        # AVHRR-L0 (HRPT 原始框) 定位用的 TLE 目錄；相對路徑以 Satima.py 所在目錄為準
         'max_age': 5.0,                      # TLE epoch 與觀測時間相差超過幾天時警告
         'station_l1b': True,                 # 接收站 (千葉等) 的 AVHRR 1b 也以 TLE 重新定位；false = 用檔內的定位
+        'gac': True,                         # KLM 格式 (NOAA-15 以後) 的 GAC 也以 TLE 重新定位；false = 用檔內的定位
+    },
+    'hrpt': {
+        'repair': False,                     # AVHRR-L0：讀取時修復接收錯誤，只糾錯 (位元翻回、重新對齊、時間碼)，不產生估計值
+    },
+    'modis': {
+        'lut': 'C6.1',                       # MODIS-L0 的定標查找表："C6.1" / "C7" / "OC" 或完整版本號
+        'terrain': True,                     # 有官方 MODIS 地形檔 (conversion_table/MODIS/dem) 時做地形修正
     },
     'eyetemp': {
         'enable': True,                      # 紅外線頻道：印出中心點附近的最高亮溫
@@ -83,9 +91,19 @@ def validate(cfg):
     if not isinstance(t.station_l1b, bool):
         fail('[tle] station_l1b 須為 true 或 false (目前為 %r)', '[tle] station_l1b must be true or false (got %r)',
              t.station_l1b)
+    if not isinstance(t.gac, bool):
+        fail('[tle] gac 須為 true 或 false (目前為 %r)', '[tle] gac must be true or false (got %r)', t.gac)
     if not (_is_num(t.max_age) and t.max_age > 0):
         fail('[tle] max_age 須為正數 (天；目前為 %r)', '[tle] max_age must be a positive number of days (got %r)',
              t.max_age)
+    if not isinstance(cfg.hrpt.repair, bool):
+        fail('[hrpt] repair 須為 true 或 false (目前為 %r)', '[hrpt] repair must be true or false (got %r)', cfg.hrpt.repair)
+    m = cfg.modis
+    if not (isinstance(m.lut, str) and m.lut.strip()):
+        fail('[modis] lut 須為字串，例如 "C6.1"、"C7"、"OC" 或版本號 (目前為 %r)',
+             '[modis] lut must be a string such as "C6.1", "C7", "OC" or a version number (got %r)', m.lut)
+    if not isinstance(m.terrain, bool):
+        fail('[modis] terrain 須為 true 或 false (目前為 %r)', '[modis] terrain must be true or false (got %r)', m.terrain)
     e = cfg.eyetemp
     if not (_is_num(e.radius_deg) and e.radius_deg > 0):
         fail('[eyetemp] radius_deg 須為正數 (目前為 %r)', '[eyetemp] radius_deg must be a positive number (got %r)',

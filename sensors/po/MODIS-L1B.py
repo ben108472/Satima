@@ -1,15 +1,15 @@
 """
-MODIS-HDF4 — Terra / Aqua MODIS L1B (HDF4)
+MODIS-L1B — Terra / Aqua MODIS L1B (C6.1 的 HDF4、C7 的 netCDF)
 原始腳本：SatimaV3MODIS-loop.py
 
 所需檔案 (同一目錄)
-  MOD021KM / MYD021KM   1 km (紅外線)
-  MOD02HKM / MYD02HKM   500 m (可見光 B1–B7)
-  MOD02QKM / MYD02QKM   250 m (可見光 B1–B2)
+  MOD021KM / MYD021KM   1 km (熱紅外 B20~B36、反射 B8~B19 (含 13lo/hi、14lo/hi)、B26，與 B1~B7 聚合到 1 km)
+  MOD02HKM / MYD02HKM   500 m (反射 B1–B7)
+  MOD02QKM / MYD02QKM   250 m (反射 B1–B2)
   MOD03 / MYD03         地理定位 (經緯度、角度、地形高度、掃描時間)
 
 產品
-  紅外線 (任一熱紅外波段，B27/B28 用水氣色表，其餘用紅外線色表) / 可見光單波段 /
+  熱紅外 (任一波段，B27/B28 用水氣色表，其餘用紅外線色表) / 反射單波段 (ρ·cosθs；飽和與超過縮放上限畫成最亮) /
   真實色 1.RGB (原始合成) 2.CORR (sunz + CREFL + 銳化 + CIRA) 3.WV (NASA Worldview)
 
 與原腳本的差異
@@ -17,6 +17,8 @@ MODIS-HDF4 — Terra / Aqua MODIS L1B (HDF4)
   - CREFL 中與其他衛星相同的部分 (chand、csalbr、sunz、增強曲線) 改呼叫 satima/truecolor.py
 """
 import datetime
+import os
+import sys
 from glob import glob
 
 import numpy as np
@@ -27,9 +29,83 @@ from satima.po import SatReader, ui, obstime, truecolor as tc
 from satima.core.colormaps import ask_colormaps
 from satima.core.i18n import tr
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import modis_l0 as ML0                                 # noqa: E402  (波段名稱、選單)
+
 EMISSIVE_BANDS = [20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
 WV_BANDS = (27, 28)
-PRODUCT_RES = {'IR 1KM': '1km', 'VIS 500m': '500m', 'VIS 250m': '250m'}
+PRODUCT_RES = {'1KM': '1km', 'VIS 500m': '500m', 'VIS 250m': '250m'}
+
+
+def _nc_var(group, name):
+    if name in group.variables:
+        return group.variables[name]
+    for sub in group.groups.values():
+        v = _nc_var(sub, name)
+        if v is not None:
+            return v
+    return None
+
+
+class L1BSource:
+    """MODIS L1B / 定位檔的同名變數：C6.1 為 HDF4 (.hdf)，C7 為 HDF-EOS 結構的 netCDF4 (.nc，變數在
+    HDFEOS/SWATHS/<swath>/Data Fields 或 Geolocation Fields 下，名稱與屬性同 HDF4)。用 with 開啟。"""
+
+    def __init__(self, path):
+        self.path = path
+        self.nc = path.lower().endswith('.nc')
+
+    def __enter__(self):
+        if self.nc:
+            import netCDF4
+            self.f = netCDF4.Dataset(self.path)
+        else:
+            self.f = SD.SD(self.path, SD.SDC.READ)
+        return self
+
+    def __exit__(self, *exc):
+        if self.nc:
+            self.f.close()
+        else:
+            self.f.end()
+
+    def var(self, name):
+        """(變數, 屬性 dict)；變數以 [...] 取原始值 (不套 scale / fill)。"""
+        if self.nc:
+            v = _nc_var(self.f, name)
+            if v is None:
+                raise KeyError(name)
+            v.set_auto_maskandscale(False)
+            return v, {k: v.getncattr(k) for k in v.ncattrs()}
+        sds = self.f.select(name)
+        return sds, sds.attributes()
+
+    def read(self, name):
+        v, at = self.var(name)
+        return np.asarray(v[:]), at
+
+    def band(self, sds_name, band, kind='reflectance'):
+        """某波段的 scaled integer 與 (scale, offset)；kind = 'reflectance' / 'radiance'。"""
+        v, at = self.var(sds_name)
+        names = [b.strip() for b in str(at['band_names']).split(',')]
+        i = names.index(str(band))
+        raw = np.asarray(v[i, :, :])
+        return raw, float(np.ravel(at[kind + '_scales'])[i]), float(np.ravel(at[kind + '_offsets'])[i])
+
+
+def companion(l1b_name, product):
+    """同時間的伴隨檔 (product = '03' / '02HKM' / '02QKM')：優先同一個 collection (061 / 007)，沒有時用其他 collection。"""
+    parts = os.path.basename(l1b_name).split('.')
+    head = '%s%s.%s.%s' % (parts[0][:3], product, parts[1], parts[2])
+    found = [f for f in glob(head + '.*') if f.lower().endswith(('.hdf', '.nc'))]
+    same = [f for f in found if len(parts) > 3 and f.split('.')[3] == parts[3]]
+    return sorted(same or found)[-1] if found else None
+
+
+def _attr(at, key, default):
+    v = at.get(key, default)
+    return float(np.ravel(v)[0]) if not isinstance(v, str) else float(v)
+BRIGHT_SI = (65533, 65529, 65521)     # 飽和、超過縮放上限、未重縮放的高值：畫成最大反射率
 
 
 class ModisGeo:
@@ -67,14 +143,11 @@ class ModisGeo:
     @classmethod
     def from_file(cls, geofile):
         """由 MOD03/MYD03 讀入 1km Latitude、Longitude、SensorZenith。"""
-        hdf = SD.SD(geofile, SD.SDC.READ)
-        try:
-            lats = hdf.select('Latitude')[:].astype(np.float32)
-            lons = hdf.select('Longitude')[:].astype(np.float32)
-            sds = hdf.select('SensorZenith')
-            satz = (sds[:] * sds.attributes().get('scale_factor', 0.01)).astype(np.float32)
-        finally:
-            hdf.end()
+        with L1BSource(geofile) as src:
+            lats = src.read('Latitude')[0].astype(np.float32)
+            lons = src.read('Longitude')[0].astype(np.float32)
+            raw, at = src.read('SensorZenith')
+            satz = (raw * _attr(at, 'scale_factor', 0.01)).astype(np.float32)
         return cls(lats, lons, satz)
 
     @property
@@ -174,22 +247,13 @@ def read_refsb(filename, sds_name, band):
     """讀取 MODIS L1B 反射率 SDS 中的單一波段，回傳 float32 反射率。
 
     注意 L1B 的 reflectance_scales 給的是 ρ·cos(θs) (未做太陽天頂角校正)。
-    DN > 32767 為品質旗標：65533 (飽和) 設為該波段最大可表示反射率，其餘設 NaN。
+    DN > 32767 為品質旗標：65533 (飽和)、65529 (超過縮放上限) 設為該波段最大可表示反射率，其餘設 NaN。
     """
-    hdf = SD.SD(filename, SD.SDC.READ)
-    try:
-        sds = hdf.select(sds_name)
-        attrs = sds.attributes()
-        names = [b.strip() for b in attrs['band_names'].split(',')]
-        i = names.index(str(band))
-        raw = sds[i, :, :]
-    finally:
-        hdf.end()
-    scale = attrs['reflectance_scales'][i]
-    offset = attrs['reflectance_offsets'][i]
+    with L1BSource(filename) as src:
+        raw, scale, offset = src.band(sds_name, band)
     refl = (raw.astype(np.float32) - offset) * scale
     refl[raw > 32767] = np.nan
-    refl[raw == 65533] = (32767 - offset) * scale
+    refl[np.isin(raw, BRIGHT_SI)] = (32767 - offset) * scale
     return refl
 
 
@@ -227,19 +291,19 @@ class ModisTrueColor:
     WV_FP = list(tc.WV_FP)
 
     def __init__(self, l1b_file):
-        prefix, tstr = l1b_file[0:3], l1b_file[9:22]
         self.factor = 4 if l1b_file[3:8] == '02QKM' else 2
-        self.hkm = self._find(prefix + '02HKM', tstr)
-        self.qkm = self._find(prefix + '02QKM', tstr) if self.factor == 4 else None
-        self.geofile = self._find(prefix + '03', tstr)
+        self.hkm = self._find(l1b_file, '02HKM')
+        self.qkm = self._find(l1b_file, '02QKM') if self.factor == 4 else None
+        self.geofile = self._find(l1b_file, '03')
         self._linear = {}      # 快取線性 RGB：False -> 未校正, True -> CREFL 校正 (+銳化)
 
     @staticmethod
-    def _find(product, tstr):
-        files = glob('%s.%s*.hdf' % (product, tstr))
-        if not files:
-            raise FileNotFoundError(tr('真實色需要 %s.%s*.hdf', 'True color requires %s.%s*.hdf') % (product, tstr))
-        return files[0]
+    def _find(l1b_file, product):
+        f = companion(l1b_file, product)
+        if not f:
+            raise FileNotFoundError(tr('真實色需要 %s%s.%s.*', 'True color requires %s%s.%s.*')
+                                    % (l1b_file[0:3], product, l1b_file[9:22]))
+        return f
 
     # ---- 公開介面 ----------------------------------------------------------
     def compute(self, mode):
@@ -257,16 +321,10 @@ class ModisTrueColor:
         """線性反射率 RGB (未增強)。corrected=False：L1B 原值；True：太陽天頂角 + CREFL + 銳化。"""
         if corrected in self._linear:
             return self._linear[corrected]
-        if self.factor == 4:
-            red = read_refsb(self.qkm, 'EV_250_RefSB', 1)
-        else:
-            red = read_refsb(self.hkm, 'EV_250_Aggr500_RefSB', 1)
-        green = read_refsb(self.hkm, 'EV_500_RefSB', 4)
-        blue = read_refsb(self.hkm, 'EV_500_RefSB', 3)
+        red, green, blue = self.bands()
 
         if corrected:
-            geo = ModisGeo.from_file(self.geofile)
-            ang = self._read_angles(self.geofile)
+            geo, ang = self.geo_angles()
             red = self.crefl(red, 1, geo, ang, self.factor)
             green = self.crefl(green, 4, geo, ang, 2)
             blue = self.crefl(blue, 3, geo, ang, 2)
@@ -278,27 +336,35 @@ class ModisTrueColor:
         self._linear[corrected] = rgb
         return rgb
 
+    # ---- 輸入 (MODIS-L0 的真實色以子類別改寫這兩個) ------------------------------
+    def bands(self):
+        """(R, G, B) = (B1, B4, B3) 的 ρ·cosθs：R 為檔案解析度 (250m 或 500m 聚合)，G、B 為 500m；無效 NaN、飽和為最大值。"""
+        if self.factor == 4:
+            red = read_refsb(self.qkm, 'EV_250_RefSB', 1)
+        else:
+            red = read_refsb(self.hkm, 'EV_250_Aggr500_RefSB', 1)
+        return red, read_refsb(self.hkm, 'EV_500_RefSB', 4), read_refsb(self.hkm, 'EV_500_RefSB', 3)
+
+    def geo_angles(self):
+        """(ModisGeo 1km 經緯度與衛星天頂角, 1km 角度與地形高度 dict：sza、saz、vza、vaz (度)、height (m))。"""
+        return ModisGeo.from_file(self.geofile), self._read_angles(self.geofile)
+
     # ---- 輻射校正 ----------------------------------------------------------
     @staticmethod
     def _read_angles(geofile):
         """讀 MOD03/MYD03 1km 角度 (度) 與地形高度 (m)。"""
-        hdf = SD.SD(geofile, SD.SDC.READ)
         out = {}
-        try:
+        with L1BSource(geofile) as src:
             for key, name in (('sza', 'SolarZenith'), ('saz', 'SolarAzimuth'),
                               ('vza', 'SensorZenith'), ('vaz', 'SensorAzimuth')):
-                sds = hdf.select(name)
-                raw = sds[:]
-                val = raw * sds.attributes().get('scale_factor', 0.01)
-                val[raw == sds.attributes().get('_FillValue', -32767)] = np.nan
+                raw, at = src.read(name)
+                val = raw * _attr(at, 'scale_factor', 0.01)
+                val[raw == _attr(at, '_FillValue', -32767)] = np.nan
                 out[key] = val.astype(np.float64)
-            sds = hdf.select('Height')
-            raw = sds[:]
+            raw, at = src.read('Height')
             h = raw.astype(np.float64)
-            h[(raw == sds.attributes().get('_FillValue', -32767)) | (h < 0)] = 0.
+            h[(raw == _attr(at, '_FillValue', -32767)) | (h < 0)] = 0.
             out['height'] = h
-        finally:
-            hdf.end()
         return out
 
     def atm_fields(self, band, ang):
@@ -406,7 +472,7 @@ class ModisFile:
         self.fullname = fullname
         channel = channel or fullname[0:8]
         if channel[3:8] == '021KM':
-            self.channel = 'IR 1KM'
+            self.channel = '1KM'
         elif channel[3:8] == '02QKM':
             self.channel = 'VIS 250m'
         elif channel[3:8] == '02HKM':
@@ -414,6 +480,8 @@ class ModisFile:
         else:
             raise ValueError(tr('不認得的 MODIS 產品 %s', 'Unknown MODIS product %s') % channel)
         self.satellite = 'TERRA' if channel[0:3] == 'MOD' else 'AQUA'
+        parts = os.path.basename(fullname).split('.')
+        self.collection = parts[3] if len(parts) > 4 else '061'   # 061 = C6.1 (HDF4)、007 = C7 (netCDF)
         self.tcmode = None   # 真實色模式 (band 0 時由讀取器設定)
         self.center = None   # (clat, clon)，由讀取器設定
 
@@ -431,25 +499,22 @@ class ModisFile:
             if getattr(self, '_truecolor', None) is None:
                 self._truecolor = ModisTrueColor(self.fullname)
             return self._truecolor.compute(self.tcmode)
-        if self.channel in ('VIS 250m', 'VIS 500m'):
-            # 500m 檔的 B1/B2 為 250m 聚合到 500m 的 EV_250_Aggr500_RefSB
+        if band not in EMISSIVE_BANDS:
+            # 反射：250m 檔 B1/B2；500m 檔 B3~B7 與 B1/B2 聚合到 500m；1km 檔 B8~B19、B26 與 B1~B7 聚合到 1km
             if self.channel == 'VIS 250m':
                 sds_name = 'EV_250_RefSB'
+            elif self.channel == 'VIS 500m':
+                sds_name = 'EV_250_Aggr500_RefSB' if band in (1, 2) else 'EV_500_RefSB'
             else:
-                sds_name = 'EV_500_RefSB' if band >= 3 else 'EV_250_Aggr500_RefSB'
-            # 單波段沿用原本作法：無效值 (fill 等旗標) 設 0；飽和值改為最大反射率 (原本會被設 0 變黑)
+                sds_name = {1: 'EV_250_Aggr1km_RefSB', 2: 'EV_250_Aggr1km_RefSB'}.get(
+                    band, 'EV_500_Aggr1km_RefSB' if band in (3, 4, 5, 6, 7) else 'EV_1KM_RefSB')
+            # 無效值 (fill 等旗標) 設 0；飽和、超過縮放上限改為最大反射率 (原本會被設 0 變黑)
             return np.nan_to_num(read_refsb(self.fullname, sds_name, band), nan=0.)
-        if self.channel == 'IR 1KM':
+        if self.channel == '1KM':
             # 輻射 (W/m2/um/sr) = (DN - offset) * scale；DN > 32767 為品質旗標 (fill、飽和等) -> NaN
-            hdf = SD.SD(self.fullname, SD.SDC.READ)
-            try:
-                sds = hdf.select('EV_1KM_Emissive')
-                attrs = sds.attributes()
-                i = [int(b) for b in attrs['band_names'].split(',')].index(band)
-                raw = sds[i, :, :]
-            finally:
-                hdf.end()
-            radiance = (raw.astype(np.float64) - attrs['radiance_offsets'][i]) * attrs['radiance_scales'][i]
+            with L1BSource(self.fullname) as src:
+                raw, scale, offset = src.band('EV_1KM_Emissive', band, 'radiance')
+            radiance = (raw.astype(np.float64) - offset) * scale
             radiance[raw > 32767] = np.nan
             with np.errstate(invalid='ignore', divide='ignore'):
                 bt = self.brightness_temperature(band, radiance) - 273.15
@@ -535,21 +600,18 @@ class ModisFile:
         return ret
 
     def _geofile(self):
-        geofile = glob('%s03.%s*.hdf' % (self.fullname[0:3], self.fullname[9:22]))
+        geofile = companion(self.fullname, '03')
         if not geofile:
-            raise FileNotFoundError(tr('找不到定位檔 %s03.%s*.hdf', 'Geolocation file %s03.%s*.hdf not found')
+            raise FileNotFoundError(tr('找不到定位檔 %s03.%s.*', 'Geolocation file %s03.%s.* not found')
                                     % (self.fullname[0:3], self.fullname[9:22]))
-        return geofile[0]
+        return geofile
 
     def geocoord(self, band):
-        if self.channel == 'IR 1KM':
+        if self.channel == '1KM':
             # 1km 經緯度直接取自 MOD03/MYD03 (原本只處理 B27/B31)
-            geo = SD.SD(self._geofile(), SD.SDC.READ)
-            try:
-                lats = geo.select('Latitude')[:]
-                lons = geo.select('Longitude')[:]
-            finally:
-                geo.end()
+            with L1BSource(self._geofile()) as src:
+                lats = src.read('Latitude')[0]
+                lons = src.read('Longitude')[0]
         else:
             # 1km 經緯度與衛星天頂角取自 MOD03/MYD03，以 satz 掃描幾何插值至 250m/500m
             # (見 ModisGeo，與 satpy/geotiepoints 相同演算法，可處理 bow-tie 與掃描帶邊界)
@@ -565,14 +627,11 @@ class ModisFile:
         取自 MOD03/MYD03 逐掃描帶的 'EV center time' (TAI93，換 UTC 時扣除 1993 年後的閏秒)；
         同一掃描帶 (1km 10 列、500m 20 列、250m 40 列) 同一時間。缺掃描以前後掃描內插；
         沒有 MOD03 時以檔名時間加掃描週期推算。"""
-        geofile = glob('%s03.%s*.hdf' % (self.fullname[0:3], self.fullname[9:22]))
+        geofile = companion(self.fullname, '03')
         t = None
         if geofile:
-            hdf = SD.SD(geofile[0], SD.SDC.READ)
-            try:
-                t = hdf.select('EV center time')[:].astype(np.float64)
-            finally:
-                hdf.end()
+            with L1BSource(geofile) as src:
+                t = src.read('EV center time')[0].astype(np.float64)
             t[t <= 0] = np.nan                                 # 缺掃描 (fill value)
             ok = np.isfinite(t)
             if ok.any():
@@ -581,7 +640,7 @@ class ModisFile:
             else:
                 t = None
         if t is None:
-            nscan = nrows // 10 if self.channel == 'IR 1KM' else nrows // (40 if self.channel == 'VIS 250m' else 20)
+            nscan = nrows // 10 if self.channel == '1KM' else nrows // (40 if self.channel == 'VIS 250m' else 20)
             t = obstime.from_utc(self.time, (np.arange(nscan) + 0.5) * self.SCAN_PERIOD)
         return obstime.per_scan(t, nrows)
 
@@ -598,7 +657,7 @@ class ModisFile:
         if band == 0:
             self.plot_rgb(canvas, lats, lons, data)
             return ModisTrueColor.MODES[self.tcmode]
-        if self.channel.startswith('V'):
+        if band not in EMISSIVE_BANDS:
             canvas.mesh(lons, lats, data, cmap='gray', vmin=0., vmax=1.)
             return ''
         return canvas.bt_mesh(lons, lats, data, variant)
@@ -606,12 +665,12 @@ class ModisFile:
 
 # ===== 讀取器 =====
 class ModisReader(SatReader):
-    NAME = 'MODIS-HDF4'
+    NAME = 'MODIS-L1B'
     SENSOR = 'MODIS'
-    DESCRIPTION = 'Terra / Aqua MODIS L1B (HDF4)'
+    DESCRIPTION = 'Terra / Aqua MODIS L1B (C6.1 HDF4 / C7 netCDF)'
     SOURCE = 'NASA'
     GRANULE_SECONDS = 300       # 檔名只有起始時間：一個 granule 標稱 5 分鐘
-    PATTERNS = ('M*D0*KM.A*.hdf',)
+    PATTERNS = ('M*D0*KM.A*.hdf', 'M*D0*KM.A*.nc')
     MULTI_FILE = True
 
     def make_file(self, name):
@@ -619,7 +678,7 @@ class ModisReader(SatReader):
         return ModisFile(name, channel=name[0:8], time=name[9:22])
 
     def listing(self, f):
-        return (f.satellite, f.channel, f.time)
+        return (f.satellite, f.channel + (' C7' if f.collection == '007' else ''), f.time)
 
     # ---- 選單 (原 getband) ---------------------------------------------------
     def select_band(self):
@@ -633,16 +692,14 @@ class ModisReader(SatReader):
         self.tcmode = None
         channel = self.files[0].channel
         self.res = PRODUCT_RES[channel]
-        if channel == 'IR 1KM':
-            print('27.VAPOR  31.IR  (any emissive band %d-%d except 26)' % (EMISSIVE_BANDS[0], EMISSIVE_BANDS[-1]))
-            valid = EMISSIVE_BANDS
+        if channel == '1KM':
+            agg = tr('1km 聚合', '1km aggr')
+            self.band = ML0.band_menu(EMISSIVE_BANDS + ML0.RSB_BANDS, res={b: agg for b in range(1, 8)})
         elif channel == 'VIS 250m':
-            print('1.VIS 0.645  2.VIS 0.858  0.TRUE COLOR (250m)')
-            valid = (0, 1, 2)
+            self.band = ML0.band_menu([1, 2], [(0, 'True Color (250m)')])
         else:
-            print('1.VIS 0.645  2.VIS 0.858  3.VIS 0.469  4.VIS 0.555  5.NIR 1.24  6.NIR 1.64  7.NIR 2.13  0.TRUE COLOR (500m)')
-            valid = range(0, 8)
-        self.band = ui.ask_int(tr('輸入頻道編號：', 'Input the band: '), valid)
+            agg = tr('500m 聚合', '500m aggr')
+            self.band = ML0.band_menu([1, 2, 3, 4, 5, 6, 7], [(0, 'True Color (500m)')], res={1: agg, 2: agg})
 
     def select_variants(self):
         if self.band == 0:
@@ -711,7 +768,7 @@ class ModisReader(SatReader):
         cm = f0.plot(canvas, self.lats, self.lons, data, variant, self.band)
         if self.band == 0:
             return dict(band='TrueColor', colorbar=cm, label='TRUE COLOR %s' % cm)
-        return dict(band='BAND-%02d' % self.band, colorbar=cm, label='BAND-%02d' % self.band)
+        return dict(band=ML0.band_label(self.band), colorbar=cm, label=ML0.band_label(self.band))
 
 
 READER = ModisReader

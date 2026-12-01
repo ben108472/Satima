@@ -213,7 +213,7 @@ TC_STYLES = {1: 'General', 2: 'CIRA', 3: 'Worldview'}
 TC_STYLE_DESC = {1: 'General (sunz only, no Rayleigh)', 2: 'CIRA (sunz + CREFL + CIRA stretch)',
                  3: 'NASA Worldview (sunz + CREFL + Worldview stretch)'}
 TC_NIGHT_SZA = 88.5            # 太陽天頂角超過此值的像元畫成黑色 (同 VIIRS)
-# CREFL 沒有 FY-3 成像儀的官方係數：O3 / H2O 吸收借用 MODIS 相近波段 (CREFL 1.7.1，同 satima MODIS-HDF4)，
+# CREFL 沒有 FY-3 成像儀的官方係數：O3 / H2O 吸收借用 MODIS 相近波段 (CREFL 1.7.1，同 satima MODIS-L1B)，
 # Rayleigh 光學厚度以 Hansen & Travis (1974) 公式由等效中心波長計算。  紅 ~ MODIS B1、綠 ~ B4、藍 ~ B3
 TC_GAS = {'R': (-5.60723, 0.820175, 0.0715289), 'G': (0., 0., 0.089691), 'B': (0., 0., 0.00743232)}
 TC_UO3, TC_UH2O = 0.319, 2.93

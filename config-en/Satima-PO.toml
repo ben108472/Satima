@@ -38,12 +38,33 @@ merge = "ask"
 merge_gap = 600.0        # two files count as the same segment when the gap between them is within this many seconds (two passes over the same place are at least one orbit apart, about 100 minutes)
 
 [tle]
-# AVHRR-L0 (HRPT raw frames) carries no orbit data; the satellite position is computed from TLEs (SGP4): all TLE files in dir
+# AVHRR-L0 (HRPT raw frames) and MODIS-L0 (Aqua L0 packets) carry no orbit data; the satellite position is computed from TLEs (SGP4): all TLE files in dir
 # (including subfolders and .zip) and the .tle / .txt files in the data folder are read, and the set whose epoch is closest to the observation is used.
-# TLEs are not shipped: python tools/fetch_spacetrack_tle.py downloads them from Space-Track (free account); for 1980-2004 the CelesTrak archives also work
+# TLEs are not shipped: python tools/fetch_spacetrack_tle.py downloads them from Space-Track (free account; name AQUA for Aqua); for 1980-2004 the CelesTrak archives also work
 dir = "tle"              # relative paths are relative to the directory of Satima.py
 max_age = 5.0            # warn when the TLE is more than this many days from the observation (the propagation error grows by about 1 km or more per day)
 station_l1b = true       # also navigate AVHRR 1b files from receiving stations (Chiba etc.) from the TLE (their own navigation is often off by several km); false = use the navigation in the file
+gac = true               # also navigate GAC of NOAA-15 and later from the TLE (the navigation in CLASS GAC files is shifted about 2 pixels along the scan:
+                         # 1.5-2 km at nadir, 4-9 km at the scan edges); false = use the navigation in the file. GAC of NOAA-14 and earlier and CLASS LAC always use the file
+
+[hrpt]
+# Repair reception errors while reading AVHRR-L0 (HRPT raw frames), correction only, no estimated values (no predictions, no interpolation, missed scans are not filled):
+#   damaged time codes are placed by bit distance (no misplacement across reception gaps), a test-signal bit wrong in a single KLM frame no longer drops it,
+#   dropped frames (fewer than 4 sync words) are realigned after whole-segment inversion or bit slips, bit errors are flipped back; values known to be wrong that cannot be restored become missing.
+# Validated against CLASS GAC: correct values changed into wrong ones < 0.01% for CH1/2/4/5, about 0.05% for CH3B. Only the scan lines used for the map are processed; a whole pass takes a few minutes.
+# To fill missed scans from the CLASS GAC of the same orbit: python tools/repair_hrpt.py writes repaired raw frames
+repair = false
+
+[modis]
+# Calibration LUTs for MODIS-L0 (Aqua L0 packets) (conversion_table/MODIS; downloaded with python tools/fetch_modis_luts.py):
+#   "C6.1" = MCST Collection 6.1, as in the LAADS 061 L1B (default)
+#   "C7"   = MCST Collection 7, as in the LAADS 007 L1B (the operational version since 2025)
+#   "OC"   = the OB.DAAC / OCSSW ocean-color LUTs (their B1-B4 RVS and detector coefficients and every band's m1 differ from the official L1B by 0.2-4%)
+#   A full version number also works, e.g. "6.2.3.57", "7.0.19.20", "6.2.1.119_OC_v5"; with several versions of one kind the newest is used
+lut = "C6.1"
+# Terrain correction: when the official MODIS DEM is in conversion_table/MODIS/dem (python tools/fetch_modis_dem.py), navigation intersects the terrain;
+# with false or without the DEM, pixels are placed on the geoid (sea level), which can be off by several km at the scan edges over mountains
+terrain = true
 
 [eyetemp]
 # Infrared channels: print the highest brightness temperature within radius_deg (degrees) of the center point
@@ -102,7 +123,7 @@ background = "white"
 # data_dir = "D:/data/viirs"
 # output_dir = "D:/png/viirs"
 #
-# [readers.MODIS-HDF4.general]
+# [readers.MODIS-L1B.general]
 # data_dir = "D:/data/modis"
 #
 # Example: only one particular format uses native-resolution mode

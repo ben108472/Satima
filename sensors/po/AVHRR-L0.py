@@ -28,6 +28,13 @@ AVHRR-L0 — TIROS-N ~ NOAA-19 AVHRR 的 HRPT 原始框 (Level 0：接收站直�
 時間
   時間碼 (年中日數 + 當日毫秒) 的修復同 AVHRR-L1B (殘差的中位數濾波)；框同步字對不到 4 個以上、KLM 的 ID 字
   顯示為測試訊號、或與前一框重複 (時間碼與小框編號相同) 的框為無資料。
+接收錯誤的修復 ([hrpt] repair = true；只糾錯，不產生估計值，見 hrpt_repair.py)
+  - 時間碼：好的保留；受損的依前後好框的序位與位元差距 (含反相、±3 位元平移的讀法) 推定，跨過漏收的缺口也不會錯置；
+    判斷不了的框不用。KLM 的測試訊號位元只錯一框時不丟 (看前後框的多數)。
+  - 影像 (只處理畫圖用到的掃描線)：被丟掉的框 (同步字 < 4) 逐段找整段反相、位元平移後重新對齊；位元錯誤翻回原值；
+    判定錯誤但無法還原的值 (信心不足、重新對齊後仍對不上、尖點與凸點) 設為缺值，不用預測值或內插取代。
+  - 一次過境的全部掃描線約需數分鐘 (畫小範圍時只處理用到的部分)。要以同一軌的 CLASS GAC 補漏收的掃描，用
+    tools/repair_hrpt.py 另外寫出修復後的原始框。
 定標
   - 紅外：一律由 PRT 黑體溫度、黑體與太空計數自行定標 (KLM Guide §7.1.2.4)，非線性修正、Planck 常數同 AVHRR-L1B；
     PRT 係數：NOAA-15 以後為 KLM 附錄 D，更早的衛星為 pygac 的值 (以 CLASS 1b 驗證，見 avhrr_l1b_noaa.PRT)。
@@ -39,12 +46,14 @@ AVHRR-L0 — TIROS-N ~ NOAA-19 AVHRR 的 HRPT 原始框 (Level 0：接收站直�
 import importlib.util
 import os
 import sys
+import time
 
 import numpy as np
 from scipy.ndimage import median_filter
 
 import avhrr_hrpt as hrpt
 import avhrr_l1b_noaa as fmt
+import hrpt_repair as repair
 from satima.core.i18n import tr
 
 
@@ -107,6 +116,8 @@ class AvhrrL0File(l1b.AvhrrL1bFile):
         self._w = None
         self.label = os.path.basename(hrpt.split_member(fullname)[1] or fullname)
         self.table_dir = cfg.general.conversion_table_dir if cfg.get('general') else None
+        self.repair = bool((cfg.get('hrpt') or {}).get('repair', False))
+        self._scan = None
 
     # ---- 原始框 --------------------------------------------------------------------------
     def _frames(self):
@@ -125,6 +136,14 @@ class AvhrrL0File(l1b.AvhrrL1bFile):
     def navigation(self):
         if self._nav is not None:
             return self._nav
+        if self.s.year_from == 'mtime':
+            print(tr('%s：路徑中沒有日期，年份 %d 是由檔案修改時間推的；不對時請把檔案放在日期資料夾 (例如 2006-10-29) 中',
+                     '%s: no date in the path; the year %d comes from the file time. If it is wrong, put the file in a '
+                     'folder named by date (e.g. 2006-10-29)') % (self.label, self.s.year))
+        if self.repair:
+            nav = self._navigation_repair()
+            if nav is not None:
+                return nav
         w = self._frames()
         good = hrpt.sync_count(w) >= hrpt.SYNC_MIN
         if self.generation == 3:
@@ -150,10 +169,61 @@ class AvhrrL0File(l1b.AvhrrL1bFile):
                   % (self.label, bad, fixed))
         return self._nav
 
+    def _navigation_repair(self):
+        """[hrpt] repair：時間碼依位元差距重新推定 (hrpt_repair.Timing)；無法推定時 None (改用一般的方法)。"""
+        w = self._frames()
+        sc = hrpt.sync_count(w)
+        n = w.shape[0]
+        try:
+            tm = repair.Timing(w, sc)
+            slot, amb = tm.assign(range(n))
+        except ValueError as e:
+            print(tr('%s：HRPT 修復無法推定時間 (%s)，改用一般的方法', '%s: HRPT repair cannot determine the times (%s); '
+                     'using the normal method') % (self.label, e))
+            return None
+        good = np.isfinite(slot)
+        if self.generation == 3:
+            good &= repair.klm_test_ok(w, sc)
+        scan = np.arange(n) + slot
+        t_ms = tm.base + np.where(good, scan, np.arange(n)) * repair.P
+        jan1 = np.datetime64('%04d-01-01' % self.s.year, 'us')
+        times = jan1 + np.timedelta64(tm.doy - 1, 'D') + np.round(t_ms * 1000).astype(np.int64).astype('timedelta64[us]')
+        lat, lon = hrpt.navigate(self.cfg, self.satellite, self.time, times, TIE_COLS, self.label)
+        good &= np.isfinite(lat).all(axis=1)
+        lat[~good], lon[~good] = np.nan, np.nan
+        self._scan = np.where(good, scan, np.nan)
+        self._nav = dict(lat=lat, lon=lon, time=times, good=good)
+        damaged = int((good & ~tm.tgood).sum())
+        dropped = int((good & (sc < hrpt.SYNC_MIN)).sum())
+        print(tr('%s：HRPT 修復 (只糾錯)：%d 框的時間碼受損 (依位元差距重新推定)、%d 框同步不良而重新對齊、%d 框無法使用',
+                 '%s: HRPT repair (correction only): %d damaged time codes (placed by bit distance), %d frames with bad '
+                 'sync realigned, %d frames unusable') % (self.label, damaged, dropped, int((~good).sum())))
+        return self._nav
+
     # ---- 計數值與遙測 ----------------------------------------------------------------------
     def counts(self, band, r0, r1):
+        if self.repair and self.navigation() is not None and self._scan is not None:
+            return np.array(self._repaired(r0, r1)[:, :, l1b.COUNT_INDEX[band]])
         w = self._frames()[r0:r1, IMAGE].reshape(-1, self.npix, 5)
         return np.array(w[:, :, l1b.COUNT_INDEX[band]])
+
+    def _repaired(self, r0, r1):
+        """[hrpt] repair：第 r0~r1-1 框只糾錯後的影像 (框, 2048, 5)；無法還原的值為 0 (缺值)。"""
+        key = ('repaired', r0, r1)
+        if key not in self._cache:
+            w = self._frames()
+            sc = hrpt.sync_count(w)
+            if 'luts' not in self._cache:
+                self._cache['luts'] = repair.make_luts(w[:, IMAGE].reshape(-1, self.npix, 5))
+            t0 = time.time()
+            print(tr('%s：HRPT 修復第 %d~%d 條 (%d 條，約需 %d 秒)…', '%s: repairing HRPT lines %d-%d (%d lines, about %d s)...')
+                  % (self.label, r0, r1 - 1, r1 - r0, max(5, round((r1 - r0) * 0.06))))
+            seg, st = repair.repair_segment(w, sc, self._scan, r0, r1, self._cache['luts'])
+            print(tr('  位元翻回 %d、重新對齊 %d 框、無法還原而設為缺值 %d 個值 (%.0f 秒)',
+                     '  %d bits flipped back, %d frames realigned, %d values set missing (cannot be restored) (%.0f s)')
+                  % (st['flipped'], st['realigned'], st['missing'], time.time() - t0))
+            self._cache[key] = seg
+        return self._cache[key]
 
     def telemetry(self):
         if 'tm' not in self._cache:

@@ -38,12 +38,33 @@ merge = "ask"
 merge_gap = 600.0        # 兩個檔的間隔在幾秒內視為同一段 (同一地點的兩次通過至少隔一圈，約 100 分鐘)
 
 [tle]
-# AVHRR-L0 (HRPT 原始框) 沒有軌道資料，以 TLE 推算衛星位置 (SGP4)：讀 dir 中的所有 TLE 檔 (含子資料夾、.zip)，
+# AVHRR-L0 (HRPT 原始框) 與 MODIS-L0 (Aqua 的 L0 封包) 沒有軌道資料，以 TLE 推算衛星位置 (SGP4)：讀 dir 中的所有 TLE 檔 (含子資料夾、.zip)，
 # 以及資料目錄中的 .tle / .txt；取 epoch 最接近觀測時間的一組。
-# TLE 不隨程式附：python tools/fetch_spacetrack_tle.py 從 Space-Track 下載 (免費帳號)；1980~2004 年也可用 CelesTrak 歷史檔
+# TLE 不隨程式附：python tools/fetch_spacetrack_tle.py 從 Space-Track 下載 (免費帳號；Aqua 要指定 AQUA)；1980~2004 年也可用 CelesTrak 歷史檔
 dir = "tle"              # 相對路徑以 Satima.py 所在目錄為準
 max_age = 5.0            # TLE 與觀測相差超過幾天時警告 (推算誤差約每天 1 km 以上)
 station_l1b = true       # 接收站 (千葉等) 的 AVHRR 1b 也以 TLE 重新定位 (檔內的定位常差數公里)；false = 用檔內的定位
+gac = true               # NOAA-15 以後的 GAC 也以 TLE 重新定位 (CLASS GAC 檔內的定位往掃描方向偏約 2 個像元，天底 1.5~2 km、
+                         # 掃描邊緣 4~9 km)；false = 用檔內的定位。NOAA-14 以前的 GAC 與 CLASS 的 LAC 一律用檔內的定位
+
+[hrpt]
+# AVHRR-L0 (HRPT 原始框) 讀取時修復接收錯誤，只糾錯、不產生估計值 (不用預測值、不內插、不補漏收的掃描)：
+#   受損的時間碼依位元差距重新推定 (跨過漏收的缺口也不錯置)、KLM 測試訊號位元只錯一框時不丟、
+#   被丟掉的框 (同步字 < 4) 整段反相或位元平移後重新對齊、位元錯誤翻回原值；判定錯誤但無法還原的值設為缺值。
+# 以 CLASS GAC 驗證：正確的值被改錯的比例 CH1/2/4/5 < 0.01%、CH3B 約 0.05%。只處理畫圖用到的掃描線，整個過境約需數分鐘。
+# 要以同一軌的 CLASS GAC 補漏收的掃描：python tools/repair_hrpt.py 另外寫出修復後的原始框
+repair = false
+
+[modis]
+# MODIS-L0 (Aqua L0 封包) 的定標查找表 (conversion_table/MODIS；python tools/fetch_modis_luts.py 下載)：
+#   "C6.1" = MCST Collection 6.1，對應 LAADS 的 061 L1B (預設)
+#   "C7"   = MCST Collection 7，對應 LAADS 的 007 L1B (2025 年起的正式版本)
+#   "OC"   = OB.DAAC / OCSSW 的海洋水色版 (B1~B4 的 RVS 與偵測器係數、各波段 m1 與官方 L1B 差 0.2~4%)
+#   也可寫完整版本號，例如 "6.2.3.57"、"7.0.19.20"、"6.2.1.119_OC_v5"；同一種有多個版本時用最新的
+lut = "C6.1"
+# 地形修正：conversion_table/MODIS/dem 有官方 MODIS 地形檔 (python tools/fetch_modis_dem.py) 時，定位以地形高度求交點；
+# false 或沒有地形檔時只算到大地水準面 (海平面)，山區在掃描邊緣可差數公里
+terrain = true
 
 [eyetemp]
 # 紅外線頻道：印出中心點半徑 radius_deg (度) 內的最高亮溫
@@ -102,7 +123,7 @@ background = "white"
 # data_dir = "D:/data/viirs"
 # output_dir = "D:/png/viirs"
 #
-# [readers.MODIS-HDF4.general]
+# [readers.MODIS-L1B.general]
 # data_dir = "D:/data/modis"
 #
 # 範例：只有某個格式使用原始解析度模式

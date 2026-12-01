@@ -1,4 +1,4 @@
-"""從 Space-Track 下載 NOAA 極軌衛星的歷史 TLE (AVHRR-L0 與接收站 1b 的定位用)，存到 tle/spacetrack/<衛星>-<年>.txt。
+"""從 Space-Track 下載極軌衛星的歷史 TLE (AVHRR-L0、接收站 1b 與 MODIS-L0 的定位用)，存到 tle/spacetrack/<衛星>-<年>.txt。
 
 TLE 不隨程式附 (tle/spacetrack/ 不進版控)。預設下載 TIROS-N ~ NOAA-19 從發射到停止運作的全部年份 (約 195 次查詢、10 分鐘)；
 也可以只用 --from / --to 或衛星名稱下載需要的部分。1980~2004 年另可用 CelesTrak 的歷史檔 (免帳號，
@@ -15,6 +15,8 @@ https://celestrak.org/NORAD/archives/ 的 zip 直接放進 tle/ 即可；Space-T
 用法
   python tools/fetch_spacetrack_tle.py                     下載全部 (TIROS-N ~ NOAA-19，發射到停止運作)
   python tools/fetch_spacetrack_tle.py NOAA-18 NOAA-19     只下載指定衛星
+  python tools/fetch_spacetrack_tle.py AQUA --from 2009 --to 2009
+                                                           Aqua / Terra (MODIS-L0 用) 不在預設清單，要指定名稱
   python tools/fetch_spacetrack_tle.py --from 2013 --to 2013
   python tools/fetch_spacetrack_tle.py --force             已下載的年份也重新下載
 已存在的年份檔會略過 (中斷後重跑即可續傳)；今年的檔一律重新下載。
@@ -43,6 +45,8 @@ SATELLITES = {
     'NOAA-16': (26536, 2000, 2014), 'NOAA-17': (27453, 2002, 2013), 'NOAA-18': (28654, 2005, 2025),
     'NOAA-19': (33591, 2009, 2025),
 }
+# 只在指定名稱時下載 (MODIS-L0；同 sensors/po/modis_l0.NORAD)；仍在運作的到今年
+EXTRA = {'AQUA': (27424, 2002, datetime.date.today().year), 'TERRA': (25994, 1999, datetime.date.today().year)}
 FIRST_YEAR = 1978
 
 
@@ -99,13 +103,14 @@ def main():
     ap.add_argument('--force', action='store_true')
     args = ap.parse_args()
     names = [s.upper() for s in args.satellites] or list(SATELLITES)
-    bad = [s for s in names if s not in SATELLITES]
+    known = dict(SATELLITES, **EXTRA)
+    bad = [s for s in names if s not in known]
     if bad:
-        sys.exit('不認得的衛星：%s (可用：%s)' % (', '.join(bad), ', '.join(SATELLITES)))
+        sys.exit('不認得的衛星：%s (可用：%s)' % (', '.join(bad), ', '.join(known)))
     this_year = datetime.date.today().year
     jobs = []
     for name in names:
-        norad, start, end = SATELLITES[name]
+        norad, start, end = known[name]
         for year in range(max(args.y0, start, FIRST_YEAR), min(args.y1, end) + 1):
             path = os.path.join(OUT, '%s-%d.txt' % (name.lower(), year))
             if not args.force and year < this_year and os.path.isfile(path) and os.path.getsize(path) > 0:

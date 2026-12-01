@@ -81,6 +81,20 @@ def ask_int(prompt, choices, default=None):
     return ask(prompt, check, default)
 
 
+def ask_convert(prompt, convert, hint, default=None):
+    """以 convert(文字) 解讀輸入 (例如 '13lo' 這類非數字的選項)，回傳非 None 的結果；否則印出 hint 再問。"""
+    while True:
+        text = _read(prompt)
+        if not text:
+            if default is not None:
+                return default
+            continue
+        value = convert(text)
+        if value is not None:
+            return value
+        print('  ' + tr('請輸入：%s', 'Please input one of: %s') % hint)
+
+
 def ask_choices(prompt, choices):
     """可複選 (以空白或逗號分隔，例如 13 17)；回傳不重複、依輸入順序的列表。"""
     choices = list(choices)

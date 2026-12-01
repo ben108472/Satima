@@ -24,6 +24,11 @@ colormap/colormaps
 conversion_table/MFG/
 conversion_table/MTSAT/
 
+# MODIS-L0 的定標查找表 (tools/fetch_modis_luts.py) 與地形檔 (tools/fetch_modis_dem.py)；視線表 *_view_table.npz 隨程式附
+conversion_table/MODIS/*.hdf
+conversion_table/MODIS/*.nc
+conversion_table/MODIS/dem/
+
 # 編輯器與系統檔
 .vscode/
 .idea/

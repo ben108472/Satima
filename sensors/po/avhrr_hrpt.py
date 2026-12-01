@@ -360,10 +360,17 @@ def _dates_in_path(path):
     return out + extra
 
 
+def _absolute(path):
+    """完整路徑 (含資料目錄本身的名稱；Satima 在資料目錄中以相對路徑讀檔)。"""
+    archive, member = split_member(path)
+    full = os.path.abspath(archive)
+    return full + TAR_SEP + member if member else full
+
+
 def infer_year(path, doy):
-    """年份：路徑中的日期與年中日數相差 2 天以內者 (跨年時取前後一年)，其次檔案的修改時間 (修改時間的年中日數
-    比資料早時取前一年)。回傳 (年, 'path' / 'mtime') 或 (None, None)。"""
-    for d in _dates_in_path(path):
+    """年份：路徑 (含資料目錄的名稱) 中的日期與年中日數相差 2 天以內者 (跨年時取前後一年)，其次檔案的修改時間
+    (修改時間的年中日數比資料早時取前一年)。回傳 (年, 'path' / 'mtime') 或 (None, None)。"""
+    for d in _dates_in_path(_absolute(path)):
         for year in (d.year, d.year - 1, d.year + 1):
             try:
                 t = datetime.date(year, 1, 1) + datetime.timedelta(days=doy - 1)
@@ -508,6 +515,77 @@ def _tle_epoch(line1):
     return datetime.datetime(year, 1, 1) + datetime.timedelta(days=doy - 1)
 
 
+# CelesTrak 歷史檔在 1986-10 ~ 1990-01 夾雜一批第一行二次導數欄寫成非標準 "0+0" 的根數 (與標準格式的交錯出現)，
+# epoch 比實際晚了 TAI−UTC (23~25 秒)，推算的衛星位置落後約 150 km。比對同時期前後 3 天內標準格式的根數 (TIROS-N、NOAA-6~11，
+# 約 2200 組)：1986-10 ~ 1989-06 全部如此；1989-07 以後多數已正常，只有少數幾天仍偏。NOAA-9 / NOAA-10 的 CLASS GAC 以海岸線確認：
+# 修正後與 1b 的定位相差 0.3 秒以內。所以 1989-07 以前的一律修正，之後的與前後 3 天內標準格式的根數比對確認偏了才修正。
+LATE_FROM = datetime.datetime(1986, 1, 1)
+LATE_ALL_UNTIL = datetime.datetime(1989, 7, 1)
+LATE_UNTIL = datetime.datetime(1990, 3, 1)
+TAI_UTC = ((datetime.datetime(1985, 7, 1), 23), (datetime.datetime(1988, 1, 1), 24), (datetime.datetime(1990, 1, 1), 25))
+LATE_FIXED = set()                  # 修正過 epoch 的第一行 (navigate 印出提醒)
+
+
+def _late_format(line1):
+    f = line1[44:52].strip()
+    return len(f) <= 4 and f.endswith('+0')
+
+
+def _tai_utc(when):
+    sec = 22
+    for t, s in TAI_UTC:
+        if when >= t:
+            sec = s
+    return sec
+
+
+def _tle_checksum(body):
+    return str(sum(int(c) if c.isdigit() else (1 if c == '-' else 0) for c in body[:68]) % 10)
+
+
+def _shift_epoch(line1, seconds):
+    """第一行的 epoch 加 seconds 秒 (重算檢查碼)。"""
+    t = _tle_epoch(line1) + datetime.timedelta(seconds=seconds)
+    doy = (t - datetime.datetime(t.year, 1, 1)).total_seconds() / 86400. + 1.
+    body = line1[:18] + '%02d%012.8f' % (t.year % 100, doy) + line1[32:68]
+    return body + _tle_checksum(body)
+
+
+def _along_seconds(ref, item):
+    """item 相對 ref 的沿軌位置差 (秒，正 = item 在前)，推算到兩者 epoch 的中點。"""
+    t = np.array([np.datetime64(ref[0] + (item[0] - ref[0]) / 2, 'us')])
+    r0, v0 = propagate(ref[1], ref[2], t)
+    r1, _ = propagate(item[1], item[2], t)
+    sp = float(np.linalg.norm(v0[0]))
+    return float((r1[0] - r0[0]) @ v0[0]) / sp ** 2
+
+
+def _fix_late_epochs(items):
+    """[(epoch, line1, line2)] 中 epoch 晚了 TAI−UTC 的 "0+0" 根數改正 epoch (見 LATE_FROM 的說明)。"""
+    late = [i for i, (e, a, _) in enumerate(items) if LATE_FROM <= e < LATE_UNTIL and _late_format(a)]
+    if not late:
+        return items
+    std = [x for x in items if not _late_format(x[1])]
+    out = list(items)
+    for i in late:
+        e, a, b = items[i]
+        dt = _tai_utc(e)
+        if e >= LATE_ALL_UNTIL:
+            near = [x for x in std if abs((x[0] - e).total_seconds()) <= 3 * 86400]
+            if not near:
+                continue
+            ref = min(near, key=lambda x: abs((x[0] - e).total_seconds()))
+            try:
+                if abs(_along_seconds(ref, (e, a, b)) + dt) > 2.:
+                    continue
+            except (ValueError, RuntimeError):
+                continue
+        a = _shift_epoch(a, -dt)
+        LATE_FIXED.add(a)
+        out[i] = (_tle_epoch(a), a, b)
+    return sorted(out)
+
+
 def _parse_tle_text(text, table):
     lines = [ln.rstrip() for ln in text.splitlines()]
     for a, b in zip(lines, lines[1:]):
@@ -561,7 +639,7 @@ def load_tle_files(files):
                 _parse_tle_text((head + f.read()).decode('latin1'), table)
         except (OSError, zipfile.BadZipFile):
             continue
-    out = {num: sorted((e, a, b) for e, (a, b) in d.items()) for num, d in table.items()}
+    out = {num: _fix_late_epochs(sorted((e, a, b) for e, (a, b) in d.items())) for num, d in table.items()}
     _TLE_CACHE[stamp] = out
     return out
 
@@ -615,6 +693,10 @@ def navigate(cfg, satellite, when, times, cols, label):
     else:
         msg = tr('%s：TLE epoch %s (觀測後 %.1f 天)', '%s: TLE epoch %s (%.1f days after the observation)')
     print(msg % (label, epoch.strftime('%Y-%m-%d %H:%M'), abs(age)))
+    if line1 in LATE_FIXED:
+        print(tr('%s：這組 TLE 是 1986~1990 年 epoch 晚了 TAI−UTC 的根數，已修正 epoch',
+                 '%s: this TLE is one of the 1986-1990 element sets whose epoch is late by TAI-UTC; the epoch was corrected')
+              % label)
     if abs(age) > float(cfg.tle.max_age):
         print(tr('注意：TLE 與觀測相差 %.1f 天 (超過 [tle] max_age = %g)，定位誤差可能達數公里以上',
                  'NOTE: the TLE is %.1f days from the observation (over [tle] max_age = %g); navigation errors may '

@@ -44,8 +44,14 @@ AVHRR-L1B — TIROS-N ~ NOAA-19、MetOp AVHRR 的 NOAA Level 1b (NOAA CLASS 的 
       PRT 每 5 條掃描線有一條參考讀數：KLM 指南寫 0，實際資料常是 1~5 (POD 衛星都不是 0)，三個讀數的中位數 < 20 即視為參考；
       接收站的資料常有個別讀數的位元錯誤，每條取三個讀數的中位數，四顆 PRT 各自去掉離群值、平滑後再平均。
 定位
-  - 51 個定位點：LAC/HRPT 在第 25、65、…、2025 像元，GAC 在第 5、13、…、405 像元 (1 起算)；GAC 像元 n 為
-    LAC 樣本 5n−2 ~ 5n+1 的平均 (POD Guide)。沿掃描以地心角內插 (同 AVHRR-NSMC)。
+  - 51 個定位點：LAC/HRPT 在第 25、65、…、2025 像元，GAC 在第 5、13、…、405 像元 (1 起算)。沿掃描以地心角內插 (同 AVHRR-NSMC)。
+  - GAC 像元 n (0 起算) 實際上是 LAC 樣本 5n ~ 5n+3 的平均 (中心 5n+1.5；與同一軌的 LAC / HRPT 逐位元比對確認，
+    NOAA-11、15、19 都一樣)，不是 POD Guide 寫的 5n−2 ~ 5n+1 (1 起算，即中心 5n+3.5)。KLM 的 CLASS GAC 檔內定位依指南的
+    位置計算，以海岸線檢驗往掃描方向偏約 2 個 LAC 像元 (天底 1.5~2 km、掃描邊緣 4~9 km；NOAA-15/18/19 的 2006 與 2013 年
+    4 軌)，所以預設以 TLE 重新定位 ([tle] gac；總位移中位數由 1.6~4.8 km 降到 0.8~1.3 km，1b 的時間已是 UTC)。
+    CLASS LAC 的檔內定位與海岸線差約 0.5~1 km，不比 TLE 差，照用。POD (NOAA-14 以前) 的 GAC 以 TLE 定位時好壞不一
+    (NOAA-9/10/11 的 5 軌中 3 軌較好、1 軌差不多、NOAA-11 1994 較差 3.5 vs 1.6 km；舊衛星沒有姿態參數，時間碼含約 0.5 秒的
+    時鐘誤差)，用檔內的定位。
   - 定位點無效、或與前後掃描線不連續 (位元錯誤) 的掃描線整條為無資料。
 時間
   - 殘差「時間碼 − 記錄序 × 掃描週期」(LAC/HRPT 1/6 秒、GAC 0.5 秒) 在連續段內固定、資料缺口處跳一階；與它的
@@ -480,20 +486,31 @@ class AvhrrL1bFile:
         return self._nav
 
     def _renavigate(self, times):
-        """接收站產品 (千葉等) 的 LAC/HRPT：以 TLE 重新定位 (同 AVHRR-L0：大地天底 + 各衛星的定位參數)，
-        取代檔內的定位點；[tle] station_l1b = false、GAC 或沒有 TLE 時 None (用檔內的定位)。
-        千葉檔內的定位與海岸線相差 3.5~6 km (NOAA-12)、掃描邊緣到 8~11 km (NOAA-19 沒有修正 yaw)。"""
+        """以 TLE 重新定位 (同 AVHRR-L0：大地天底 + 各衛星的定位參數)，取代檔內的定位點：
+        接收站產品 (千葉等) 的 LAC/HRPT ([tle] station_l1b) 與 KLM 格式 (NOAA-15 以後) 的 GAC ([tle] gac)；
+        其他、設定關閉或沒有 TLE 時 None (用檔內的定位)。
+        千葉檔內的定位與海岸線相差 3.5~6 km (NOAA-12)、掃描邊緣到 8~11 km (NOAA-19 沒有修正 yaw)；
+        KLM GAC 的檔內定位見模組說明 (定位)。GAC 的定位點算在實際取樣中心：LAC 座標 5n+1.5。"""
         cfg = self.cfg
-        if not self.station or self.s.kind == 'GAC' or cfg is None or not cfg.get('tle') \
-                or not cfg.tle.get('station_l1b', True):
+        if cfg is None or not cfg.get('tle'):
             return None
+        if self.s.kind == 'GAC':
+            if self.station or not self.klm or not cfg.tle.get('gac', True):
+                return None
+            cols = 5. * (4 + 8 * np.arange(51)) + 1.5
+            note = tr('%s：GAC，以 TLE 重新定位 ([tle] gac)', '%s: GAC; navigated from the TLE ([tle] gac)')
+        else:
+            if not self.station or not cfg.tle.get('station_l1b', True):
+                return None
+            cols = 24. + 40. * np.arange(51)
+            note = tr('%s：接收站產品，以 TLE 重新定位 ([tle] station_l1b)', '%s: station product; navigated from the TLE '
+                      '([tle] station_l1b)')
         try:
-            lat, lon = hrpt.navigate(cfg, self.satellite, self.time, times, 24. + 40. * np.arange(51), self.label)
+            lat, lon = hrpt.navigate(cfg, self.satellite, self.time, times, cols, self.label)
         except ValueError as err:
             print(tr('%s (改用檔內的定位)', '%s (using the navigation in the file)') % err)
             return None
-        print(tr('%s：接收站產品，以 TLE 重新定位 ([tle] station_l1b)', '%s: station product; navigated from the TLE '
-                 '([tle] station_l1b)') % self.label)
+        print(note % self.label)
         return lat, lon
 
     @staticmethod
@@ -555,8 +572,8 @@ class AvhrrL1bFile:
         r0, r1 = rows or (0, self.nlines)
         nav = self.navigation()
         if self.s.kind == 'GAC':
-            pix = 5. * np.arange(self.npix) + 3.5            # GAC 像元 n 的中心在 LAC 座標 5n + 3.5 (0 起算)
-            tie = 5. * (4 + 8 * np.arange(51)) + 3.5
+            pix = 5. * np.arange(self.npix) + 1.5            # GAC 像元 n 的中心在 LAC 座標 5n + 1.5 (0 起算)
+            tie = 5. * (4 + 8 * np.arange(51)) + 1.5
         else:
             pix = np.arange(self.npix, dtype=np.float64)
             tie = 24. + 40. * np.arange(51)
