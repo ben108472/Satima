@@ -38,6 +38,10 @@ DEFAULTS = {
         'lut': 'C6.1',                       # MODIS-L0 的定標查找表："C6.1" / "C7" / "OC" 或完整版本號
         'terrain': True,                     # 有官方 MODIS 地形檔 (conversion_table/MODIS/dem) 時做地形修正
     },
+    'sgli': {
+        'saturation': 'max',                 # SGLI 單頻道 (VN / SW / PI) 飽和像元的畫法："max" / "value" / "nan" / "lowgain"
+        'saturation_warning': 30.0,          # 裁切範圍內飽和像元超過此百分比時建議改用不飽和的頻道；0 = 不提醒
+    },
     'eyetemp': {
         'enable': True,                      # 紅外線頻道：印出中心點附近的最高亮溫
         'radius_deg': 0.5,
@@ -63,6 +67,8 @@ DEFAULTS = {
                {'name': 'NOAA', 'file': 'noaa'}],
     },
 }
+
+SGLI_SATURATION = ('max', 'value', 'nan', 'lowgain')     # [sgli] saturation 可用的值
 
 # Satima-PO 舊設定檔的鍵 -> 整合版的寫法
 _MOVED = (('output', 'facecolor', '[image] background'), ('output', 'ask_title', '[title] ask'),
@@ -104,6 +110,13 @@ def validate(cfg):
              '[modis] lut must be a string such as "C6.1", "C7", "OC" or a version number (got %r)', m.lut)
     if not isinstance(m.terrain, bool):
         fail('[modis] terrain 須為 true 或 false (目前為 %r)', '[modis] terrain must be true or false (got %r)', m.terrain)
+    g = cfg.sgli
+    if str(g.saturation).strip().lower() not in SGLI_SATURATION:
+        fail('[sgli] saturation 須為 %s 之一 (目前為 %r)', '[sgli] saturation must be one of %s (got %r)',
+             ' / '.join('"%s"' % k for k in SGLI_SATURATION), g.saturation)
+    if not (_is_num(g.saturation_warning) and 0 <= g.saturation_warning <= 100):
+        fail('[sgli] saturation_warning 須為 0～100 的百分比 (目前為 %r)',
+             '[sgli] saturation_warning must be a percentage from 0 to 100 (got %r)', g.saturation_warning)
     e = cfg.eyetemp
     if not (_is_num(e.radius_deg) and e.radius_deg > 0):
         fail('[eyetemp] radius_deg 須為正數 (目前為 %r)', '[eyetemp] radius_deg must be a positive number (got %r)',

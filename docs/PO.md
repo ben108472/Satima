@@ -57,6 +57,7 @@ Projection: 1.MERC  2.CYL  3.LCC
 | 颱風眼溫度 | `[eyetemp] enable / radius_deg / legacy_counts` | PO |
 | AVHRR 以 TLE 重新定位 | `[tle] station_l1b` (接收站的 1b)、`[tle] gac` (NOAA-15 以後的 GAC)；都預設開啟，false = 用檔內的定位 | PO |
 | HRPT 接收錯誤的修復 | `[hrpt] repair = true`：AVHRR-L0 讀取時只糾錯 (位元翻回、重新對齊、時間碼)，不產生估計值；預設關閉 | PO |
+| SGLI 飽和像元的畫法 | `[sgli] saturation`：`"max"` 畫成最亮 (預設)、`"value"` 保留飽和值 (官方值)、`"nan"` 當成缺值、`"lowgain"` VN07 / VN10 以同波長的低增益 VN08 / VN11 取代；`saturation_warning`：裁切範圍內飽和超過此百分比時提醒 | PO |
 | 色表選單 | `[colormap] ir / wv`，可增減或調整順序 | PO |
 | 各格式個別設定 | `[readers.<格式>.<節>]`，例如 `[readers.MODIS-L1B.general] data_dir = "D:/modis"` | 任一 |
 
@@ -96,7 +97,7 @@ Projection: 1.MERC  2.CYL  3.LCC
 | METimage-NC | Metop-SG METimage (VII) | `*VII-1B*.zip / .nc` | 20 頻道、真實色 (General / CIRA / Worldview) |
 | OLCI-SAFE | Sentinel-3 OLCI | `S3*_OL_1_*.SEN3` (zip / tar / 資料夾) | Oa01–Oa21、真實色 (RGB / CORR / WV) |
 | SLSTR-SAFE | Sentinel-3 SLSTR | `S3*_SL_1_RBT*.SEN3` (zip / tar / 資料夾) | S1–S6 反射率、S7–S9 亮溫 |
-| SGLI-HDF5 | GCOM-C SGLI | `GC1SG1_*_1BSG_*.h5` | VN01–VN11、SW01–SW04 反射率、TI01–TI02 亮溫、真實色 (RGB / CORR / WV) |
+| SGLI-HDF5 | GCOM-C SGLI | `GC1SG1_*_1BSG_*.h5` | VN01–VN11、SW01–SW04 反射率、TI01–TI02 亮溫、真實色 (RGB / CORR / WV)；POL 檔的 PI01 / PI02 (偏光強度 I) 反射率 |
 | MVISR-L1B | FY-1C/1D MVISR | `FY1?_AVHRR_HRPT_L1_*.L1B` (NSMC HRPT 1B) | CH1–CH10：CH3–CH5 亮溫，其餘反射率；真實色 (RGB / CORR / WV) |
 | AVHRR-NSMC | NOAA-15~19 AVHRR/3 | `NA??_AVHRR_HRPT_L1_*.L1B` (NSMC HRPT 1B) | CH1–CH5 (CH3A / CH3B 依掃描線切換) |
 | AVHRR-L1B | TIROS-N~NOAA-19、MetOp AVHRR/1、/2、/3 | NOAA Level 1b (POD / KLM)：CLASS 的 `NSS.GHRR/LHRR/HRPT/FRAC.*`、千葉大學 HRPT (含 `.l1b.bz2`)，也可以是 `.gz` / `.bz2` / `.xz`；**依內容辨識，不看檔名** | CH1–CH5 (AVHRR/3 的 CH3A / CH3B 依掃描線切換；AVHRR/1 沒有 CH5) |
@@ -107,13 +108,23 @@ Projection: 1.MERC  2.CYL  3.LCC
 | VIRS-L1B | TRMM VIRS | NASA PPS：`1B.TRMM.VIRS.*.V07A.HDF5`、`.V08A.nc` 與舊的 `1B01.*.7.HDF` (HDF4) | CH1、CH2 反射率，CH3–CH5 亮溫 |
 | MODIS-L0 | Aqua、Terra MODIS | Level 0 封包 (PDS)：LAADS 的 `MYD00F` / `MOD00F.*.001.PDS(.bz2/.xz)`、接收站的 `P1540064*` / `P0420064*.PDS`；**依內容辨識**；定位需要 TLE；定標查找表以 `tools/fetch_modis_luts.py` 下載 (`[modis] lut` 選 C6.1 / C7 / OC) | 熱紅外 (日夜)、反射 B1–B19、B26 與真實色 (白天) |
 
-SGLI 的 VN07 / VN10 是高增益 (海色) 頻道，雲上約在反射率 0.16 / 0.13 就飽和，VN08 約 0.49 飽和；畫雲請用 VN11 (868.5 nm)。
+SGLI 的 VN / SW / PI 反射率採官方定義 rt = πL·d²/F0 (已修正日地距離，**未除 cos(太陽天頂角)**；GCOM-C Data Users Handbook 4.1.3 (4)，
+與 MODIS、AVHRR、GLI 相同)，2026/12 以前 Satima 有除以 cos。真實色的 RGB 模式即官方組合 (VN08 / VN05 / VN03 的 rt 線性合成)。
+多數 VN 頻道在雲上會飽和 (rt)：VN01 0.75、VN02 0.61、VN03 0.83、VN04 0.26、VN05 0.66、VN06 0.18、VN07 0.16、VN08 0.49、
+VN10 0.13；只有 VN09 (0.97)、VN11 (1.09) 在颱風密雲區不飽和，畫雲請用 VN11 (868.5 nm)。
+單頻道 (VN / SW / PI) 的飽和像元預設畫成最亮 (同 MODIS-L1B、GLI-L1B)；`[sgli] saturation` 可改為保留飽和值 (官方值，雲上呈均勻灰色；
+2026/12 以前的畫法)、當成缺值，或以同波長的低增益頻道取代 (VN07 ← VN08、VN10 ← VN11，低增益也飽和時畫成最亮)。真實色不受影響。
 SGLI 的 TI02 原本誤用 TI01 的亮溫換算欄位 (300 K 偏低 4.8 K、200 K 偏高 4.2 K)，2026/12/01 修正；修正後暖洋面的分裂窗差
 TI01 − TI02 約 2.8 K (原本 6.6 K)。2024/10/07 Milton 的檔以海岸線檢驗定位：VN11 與 SW03 的偏差 0.03\~0.23 km (小於一個 250 m 像元)；
 1 km 的 SW01 與 250 m 網格的對位正確 (第 i 列 = 250 m 的第 4i\~4i+3 列)。
+相鄰兩個 SGLI 場景約重疊 35 秒 (1 km 240 列)：重疊列的定位完全相同、DN 只因雜散光校正略有差異，合併後以最近鄰取樣，不會有接縫
+(2026/10/21 颱風的檔驗證)。
+SGLI 的 POL 檔 (`*_1BSG_POLDK_*`，偏光望遠鏡 1 km，一個檔約半圈軌道) 提供 PI01 (673.5 nm)、PI02 (868.5 nm) 的強度 I。
+望遠鏡沿軌前傾 / 後傾 45° (感測器天頂角約 50° 以上)，高雲的視差可達 20 km，觀測時間也與 VNR / IRS 差約 2 分鐘；
+PI01 在亮雲上飽和 (反射率約 0.76)，畫雲請用 PI02。陣列正中央 (第 503 行附近) 有一條淡的暗條紋，是資料本身的特性。
 
 各格式的起訖時間：VIIRS、METimage、AVHRR-NAT、OLCI、SLSTR 取自檔名；MODIS、MERSI、VIRR 檔名只有起始時間，以標稱的 5 分鐘計；
-AVHRR-NC、SGLI 的檔名沒有結束時間，列表只顯示起始時間 (間隔 10 分鐘內的檔仍會接成一段)。AVHRR-NAT、AVHRR-NC 一次只讀一個檔。
+AVHRR-NC 的檔名沒有結束時間，列表只顯示起始時間 (間隔 10 分鐘內的檔仍會接成一段)；SGLI 取自檔案的 Scene_start_time / Scene_end_time。AVHRR-NAT、AVHRR-NC 一次只讀一個檔。
 MVISR、AVHRR-NSMC、AVHRR-L1B 的起訖時間取自檔案的表頭 (精確到毫秒)；GLI、VIRS 也取自檔頭。AVHRR-L0 的起訖時間取自框的時間碼與框數。
 
 ### VIIRS 的檔案

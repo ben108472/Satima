@@ -57,6 +57,7 @@ Image title: Haikui
 | Eye temperature | `[eyetemp] enable / radius_deg / legacy_counts` | PO |
 | AVHRR navigation from the TLE | `[tle] station_l1b` (station 1b files), `[tle] gac` (GAC of NOAA-15 and later); both on by default, false = use the navigation in the file | PO |
 | HRPT reception error repair | `[hrpt] repair = true`: correction only while reading AVHRR-L0 (bits flipped back, realignment, time codes), no estimated values; off by default | PO |
+| SGLI saturated pixels | `[sgli] saturation`: `"max"` drawn brightest (default), `"value"` keeps the saturation value (the official value), `"nan"` treated as missing, `"lowgain"` replaces VN07 / VN10 with the low-gain VN08 / VN11 of the same wavelength; `saturation_warning`: reminder when more than this percentage of the crop is saturated | PO |
 | Colormap menu | `[colormap] ir / wv`; items can be added, removed or reordered | PO |
 | Per-format settings | `[readers.<format>.<section>]`, e.g. `[readers.MODIS-L1B.general] data_dir = "D:/modis"` | any |
 
@@ -96,7 +97,7 @@ Every sample of the swath carries its own latitude / longitude. The two image mo
 | METimage-NC | Metop-SG METimage (VII) | `*VII-1B*.zip / .nc` | 20 channels, true color (General / CIRA / Worldview) |
 | OLCI-SAFE | Sentinel-3 OLCI | `S3*_OL_1_*.SEN3` (zip / tar / folder) | Oa01–Oa21, true color (RGB / CORR / WV) |
 | SLSTR-SAFE | Sentinel-3 SLSTR | `S3*_SL_1_RBT*.SEN3` (zip / tar / folder) | S1–S6 reflectance, S7–S9 brightness temperature |
-| SGLI-HDF5 | GCOM-C SGLI | `GC1SG1_*_1BSG_*.h5` | VN01–VN11, SW01–SW04 reflectance, TI01–TI02 brightness temperature, true color (RGB / CORR / WV) |
+| SGLI-HDF5 | GCOM-C SGLI | `GC1SG1_*_1BSG_*.h5` | VN01–VN11, SW01–SW04 reflectance, TI01–TI02 brightness temperature, true color (RGB / CORR / WV); PI01 / PI02 (polarization intensity I) reflectance from POL files |
 | MVISR-L1B | FY-1C/1D MVISR | `FY1?_AVHRR_HRPT_L1_*.L1B` (NSMC HRPT 1B) | CH1–CH10: CH3–CH5 brightness temperature, the others reflectance; true color (RGB / CORR / WV) |
 | AVHRR-NSMC | NOAA-15~19 AVHRR/3 | `NA??_AVHRR_HRPT_L1_*.L1B` (NSMC HRPT 1B) | CH1–CH5 (CH3A / CH3B switched by scan line) |
 | AVHRR-L1B | TIROS-N~NOAA-19, MetOp AVHRR/1, /2, /3 | NOAA Level 1b (POD / KLM): CLASS `NSS.GHRR/LHRR/HRPT/FRAC.*`, Chiba University HRPT (including `.l1b.bz2`), also `.gz` / `.bz2` / `.xz`; **detected by content, not by file name** | CH1–CH5 (CH3A / CH3B switched by scan line on AVHRR/3; no CH5 on AVHRR/1) |
@@ -107,14 +108,27 @@ Every sample of the swath carries its own latitude / longitude. The two image mo
 | VIRS-L1B | TRMM VIRS | NASA PPS: `1B.TRMM.VIRS.*.V07A.HDF5`, `.V08A.nc` and the older `1B01.*.7.HDF` (HDF4) | CH1, CH2 reflectance, CH3–CH5 brightness temperature |
 | MODIS-L0 | Aqua, Terra MODIS | Level 0 packets (PDS): LAADS `MYD00F` / `MOD00F.*.001.PDS(.bz2/.xz)`, direct-broadcast `P1540064*` / `P0420064*.PDS`; **detected by content**; navigation needs TLEs; calibration LUTs via `tools/fetch_modis_luts.py` (`[modis] lut` picks C6.1 / C7 / OC) | thermal IR (day and night), reflective B1–B19, B26 and true color (day) |
 
-VN07 / VN10 of SGLI are high-gain (ocean color) channels that saturate over cloud at a reflectance of about 0.16 / 0.13, and VN08 saturates at about 0.49; to plot clouds use VN11 (868.5 nm).
+SGLI VN / SW / PI reflectances follow the official definition rt = πL·d²/F0 (Sun–Earth distance corrected, **not divided by cos(solar zenith angle)**;
+GCOM-C Data Users Handbook 4.1.3 (4), the same convention as MODIS, AVHRR and GLI); before 2026/12 Satima divided by cos. The RGB true color mode is the
+official combination (linear composite of VN08 / VN05 / VN03 rt). Most VN channels saturate over cloud (rt): VN01 0.75, VN02 0.61, VN03 0.83, VN04 0.26,
+VN05 0.66, VN06 0.18, VN07 0.16, VN08 0.49, VN10 0.13; only VN09 (0.97) and VN11 (1.09) stay unsaturated over a typhoon's central dense overcast,
+so use VN11 (868.5 nm) to plot clouds.
+Saturated pixels in single-channel images (VN / SW / PI) are drawn brightest by default (as in MODIS-L1B and GLI-L1B); `[sgli] saturation` can keep the
+saturation value instead (the official value, a flat gray over cloud; the behavior before 2026/12), treat them as missing, or replace them with the low-gain
+channel of the same wavelength (VN07 ← VN08, VN10 ← VN11; drawn brightest where the low gain saturates too). True color is not affected.
 SGLI TI02 used the brightness temperature columns of TI01 by mistake (4.8 K too cold at 300 K, 4.2 K too warm at 200 K); fixed on
 2026/12/01, after which the split-window difference TI01 − TI02 over warm ocean is about 2.8 K (6.6 K before). Navigation checked
 against coastlines with the 2024/10/07 Milton files: VN11 and SW03 are within 0.03\~0.23 km (less than one 250 m pixel); the 1 km SW01
 is aligned correctly with the 250 m grid (row i = 250 m rows 4i\~4i+3).
+Adjacent SGLI scenes overlap by about 35 s (240 rows at 1 km): the overlapping rows have identical navigation and DNs that differ only slightly
+(stray light correction); after merging they are sampled by nearest neighbour, so there is no seam (checked with the 2026/10/21 typhoon files).
+SGLI POL files (`*_1BSG_POLDK_*`, polarization telescope at 1 km, about half an orbit per file) provide the intensity I of PI01 (673.5 nm) and PI02 (868.5 nm).
+The telescope is tilted 45° forward / backward along track (sensor zenith above about 50°), so the parallax of high clouds can reach 20 km and the
+observation time differs from VNR / IRS by about 2 minutes; PI01 saturates over bright cloud (reflectance about 0.76), so use PI02 for clouds.
+A faint dark stripe in the middle of the array (around column 503) is a property of the data.
 
 Start and end times of each format: for VIIRS, METimage, AVHRR-NAT, OLCI and SLSTR they are taken from the file name; MODIS, MERSI and VIRR file names only have the start time, so the nominal 5 minutes is assumed;
-AVHRR-NC and SGLI file names have no end time, so the listing shows only the start time (files within 10 minutes of each other are still joined into one segment). AVHRR-NAT and AVHRR-NC read only one file at a time.
+AVHRR-NC file names have no end time, so the listing shows only the start time (files within 10 minutes of each other are still joined into one segment); SGLI uses Scene_start_time / Scene_end_time from the file. AVHRR-NAT and AVHRR-NC read only one file at a time.
 For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the header of the file (to the millisecond); GLI and VIRS also use the header. For AVHRR-L0 they come from the time codes and the number of frames.
 
 ### VIIRS files

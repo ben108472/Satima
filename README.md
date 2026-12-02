@@ -149,7 +149,7 @@ SSMIS 整圈。程式把「相鄰」和「同一段」分成兩件事 (`satima/c
 >
 > **尚未以真實檔案驗證的部分**：CLASS 下載的原始合併檔與聚合檔、VIIRS 的 `GMODO` / `GIMGO`、M 頻道的亮溫 (M12\~M16)、
 > ATMS 的合併檔與舊格式定位檔 (其中 VIIRS 的幾項只用合成的測試檔 `tests/fake_viirs.py` 確認流程走得通)；
-> MODIS、METimage、OLCI、SLSTR、SGLI、AVHRR-NC 沒有樣本，只確認程式可以載入。
+> MODIS、METimage、OLCI、SLSTR、AVHRR-NC 沒有樣本，只確認程式可以載入。
 > 這些用真實資料跑第一次時請留意，有問題的話把錯誤訊息與檔名留下來。
 
 ## 與原本三個程式的差異

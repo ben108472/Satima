@@ -3,21 +3,33 @@ SGLI-HDF5 — GCOM-C SGLI L1B (HDF5)
 原始腳本：SatimaV3-GCOMC-loop.py
 
 所需檔案
-  GC1SG1_<YYYYMMDDhhmm><D/N><路徑>_1BSG_<VNR|IRS><D/N><解析度碼>_<版本>.h5
+  GC1SG1_<YYYYMMDDhhmm><D/N><路徑>_1BSG_<VNR|IRS|POL><D/N><解析度碼>_<版本>.h5
   紅外線亮溫另需轉換表 conversion_table/sgli_r2tfl_pfm_400.dat
   (依序在資料目錄、Satima-PO.py 所在目錄尋找)
 
 頻道
-  VNR：VN01–VN11 (反射率，除以 cos(太陽天頂角))
+  VNR：VN01–VN11 (TOA 反射率 rt，官方定義：已修正日地距離、未除 cos(太陽天頂角)；
+       GCOM-C Data Users Handbook 4.1.3 (4)。2026/12 以前 Satima 有除以 cos)
   IRS：SW01–SW04 (短波紅外反射率，同上)、TI01 (10.8)、TI02 (12.0) (亮溫)
   {res} 欄位為該頻道的實際解析度 (例如 250M；250 m 產品中的 SW01/SW02/SW04 為 1000M)
-  注意：VN07、VN10 為高增益 (海色) 頻道，雲上約在反射率 0.16 / 0.13 飽和；VN08 約 0.49 飽和；
-        畫雲建議用 VN11 (868.5 nm，飽和約 1.1)
+  注意：多數 VN 頻道在雲上會飽和 (rt 飽和值，由各檔 Slope_reflectance × 16382 + Offset_reflectance 算出)：
+        VN01 0.75、VN02 0.61、VN03 0.83、VN04 0.26、VN05 0.66、VN06 0.18、VN07 0.16、VN08 0.49、
+        VN09 0.97、VN10 0.13、VN11 1.09；颱風中央密雲區只有 VN09、VN11 不飽和。畫雲建議用 VN11 (868.5 nm)
+  飽和像元的畫法 (VN / SW / PI 單頻道)：Satima-PO.toml 的 [sgli] saturation
+        "max" 畫成最亮 (預設，同 MODIS-L1B / GLI-L1B)、"value" 保留飽和值 (官方值，雲上呈均勻灰色)、
+        "nan" 當成缺值、"lowgain" VN07 / VN10 以同波長的低增益 VN08 / VN11 取代 (低增益也飽和時畫成最亮)；
+        裁切範圍內飽和超過 [sgli] saturation_warning (%) 時印出提醒
+  POL (偏光望遠鏡，1 km，一個檔約半圈軌道)：PI01 (673.5 nm)、PI02 (868.5 nm) 的強度 I (反射率，同上)
+        望遠鏡沿軌前傾 / 後傾 45° (北半球前視、南半球後視，Geometry_data/Tilt_angle)，感測器天頂角約 50° 以上：
+        高雲的視差可達 20 km，觀測時間也與 VNR / IRS 差約 2 分鐘。PI01 在亮雲上飽和 (反射率約 0.76)，
+        畫雲建議用 PI02 (反射率約 0.94 才飽和)。經緯度與角度為逐像元 (Resampling_interval = 1)，不需內插
 
 真實色 (VNR 檔選 0；比照 MODIS / OLCI 提供 1.RGB 2.CORR 3.WV)
   頻道  R = VN08 (673.5 nm)、G = VN05 (530 nm)、B = VN03 (443 nm)
-        (JAXA JASMES SGLI NRT 規格與 SGLI 雲演算法論文使用的 L1B RGB 組合)
-  RGB   TOA 反射率 rt 直接線性 0–1，不做任何校正 (同 MODIS / OLCI 的 RGB)
+        (官方組合：GCOM-C Data Users Handbook 1.2 節 Figure 1-9「assigned to RGB so that the colors appear just as
+        seen by human eyes」；JASMES SGLI NRT 與 SGLI 雲演算法論文亦同。手冊沒有規定增強、大氣校正或飽和處理)
+  RGB   官方定義的 TOA 反射率 rt (未除 cosθs) 直接線性 0–1，不做任何校正 (同 MODIS / OLCI 的 RGB)；
+        唯一的非官方處理是下述飽和像元補值 (不補值時颱風密雲區會呈均勻淺藍色)
   CORR  太陽天頂角校正 (satima.truecolor.sunz_corr) + Rayleigh / 臭氧校正 + CIRA 增強
   WV    校正同 CORR，增強改為 NASA Worldview
   Rayleigh 光學厚度與臭氧係數取自 JAXA SGLI 大氣校正 ATBD (Table 3.1、Table 3-1，Bodhaine 1999，
@@ -58,11 +70,19 @@ from satima.core.i18n import tr
 
 CONVERSION_TABLE = os.path.join('conversion_table', 'sgli_r2tfl_pfm_400.dat')
 TI_TABLE_COLUMNS = {'TI01': 0, 'TI02': 2}        # 轉換表中各頻道 (輻亮度, 亮溫) 的第一欄
-MISSING_DN = 16383        # Lt 的 DN (bit 0–13)：16383 = 缺值、16382 = 飽和 (見各 Lt 的屬性說明)
-SATURATION_DN = 16382
+# Lt 的 DN = 原始值 & Mask；DN = Mask 為缺值、Mask − 1 為飽和 (見各 Lt 的屬性說明)：
+#   VN / SW / TI 與 POL 的 P1_0 等：Mask 16383 (bit 0–13；bit 14–15 為雜散光校正旗標) -> 16383 缺值、16382 飽和
+#   POL 的 PI / PQ / PU：Mask 65535 -> 65535 缺值、65534 飽和
+DEFAULT_MASK = 16383
 VNR_CHANNELS = {i: 'VN%02d' % i for i in range(1, 12)}
 IRS_CHANNELS = {1: 'SW01', 2: 'SW02', 3: 'SW03', 4: 'SW04', 5: 'TI01', 6: 'TI02'}
 IRS_MENU = '1.SW01 2.SW02 3.SW03 4.SW04 5.TI01(10.85) 6.TI02(12.0)'
+POL_CHANNELS = {1: 'PI01', 2: 'PI02'}
+POL_MENU = '1.PI01(673.5 I) 2.PI02(868.5 I)'
+# 單頻道飽和像元的畫法 (Satima-PO.toml 的 [sgli] saturation)
+SAT_REFL = 1.2                                   # "max"：畫成最亮 (同 GLI-L1B；該頻道的飽和值更高時用飽和值)
+LOW_GAIN = {'VN07': 'VN08', 'VN10': 'VN11'}      # "lowgain"：高增益 -> 同波長 (673.5 / 868.5 nm) 的低增益頻道
+UNSATURATED = {'VNR': ('VN11', 'VN09'), 'POL': ('PI02',)}   # 飽和比例高時建議的頻道 (颱風密雲區不飽和)
 
 # ===== True Color =====
 TRUE_COLOR = 0                                   # VNR 頻道選單的真實色編號
@@ -130,6 +150,7 @@ def _scene_time(attrs, key):
 class SgliFile:
 
     table_dirs = ['.']      # 轉換表搜尋目錄 (由讀取器設定)
+    saturation = 'max'      # 單頻道飽和像元的畫法 (由讀取器依 [sgli] saturation 設定)
 
     def __init__(self, fullname, rescode=None, channel=None, time=None):
         self.fullname = fullname
@@ -162,6 +183,9 @@ class SgliFile:
                 self.res = 'SWI:250m/TIR:250m', ['250M', '250M']
             elif rescode == 'L':
                 self.res = 'SWI:1000m/TIR:1000m (re-sampling)', ['1000M', '1000M']
+        elif self.kind == 'POL':
+            if rescode == 'K':
+                self.res = 'POL:1000m', ['1000M', '1000M']
         if time:
             self.time = datetime.strptime(time, '%Y%m%d%H%M')
         else:
@@ -215,37 +239,40 @@ class SgliFile:
     def _attr(attrs, key, default=None):
         return np.atleast_1d(attrs[key])[0] if key in attrs else default
 
+    @classmethod
+    def _dn(cls, attrs, raw):
+        """原始值 -> (DN, 缺值遮罩, 飽和遮罩)。DN = 原始值 & Mask；DN = Mask (或原始值 = Error_DN) 為缺值，
+        DN = Mask − 1 為飽和 (VN / SW / TI：16383 / 16382；POL 的 PI：65535 / 65534)。"""
+        mask = int(cls._attr(attrs, 'Mask', DEFAULT_MASK))
+        dn = np.bitwise_and(raw, mask)
+        missing = (raw == cls._attr(attrs, 'Error_DN', 65535)) | (dn == mask)
+        return dn, missing, (dn == mask - 1) & ~missing
+
     def extract(self, channel):
-        """VN / SW：反射率 (除以 cos 太陽天頂角)；TI：亮溫 (°C)。
-        DN = 原始值 & Mask；DN 16383 (或原始值 = Error_DN) 為缺值 -> NaN；DN 16382 為飽和 (保留飽和值)。"""
-        self._h5 = h5py.File(self.fullname, 'r')
-        lt = self._h5[f'Image_data/Lt_{channel}']
-        attrs = lt.attrs
-        raw = lt[:]
-        dn = np.bitwise_and(raw, int(self._attr(attrs, 'Mask', 16383)))
-        missing = (raw == self._attr(attrs, 'Error_DN', 65535)) | (dn == MISSING_DN)
-        saturated = (dn == SATURATION_DN) & ~missing
+        """VN / SW / PI：官方 TOA 反射率 rt (已修正日地距離，未除 cos 太陽天頂角)；TI：亮溫 (°C)。
+        缺值 -> NaN；VN / SW / PI 的飽和像元依 [sgli] saturation 處理 (見 _draw_saturated)，
+        飽和遮罩存於 self.saturated (讀取器算裁切範圍內的飽和比例後釋放)。"""
+        with h5py.File(self.fullname, 'r') as h:
+            lt = h[f'Image_data/Lt_{channel}']
+            attrs = dict(lt.attrs)
+            raw = lt[:]
+        dn, missing, saturated = self._dn(attrs, raw)
         self.shape = raw.shape
         self.spatial_res = self._attr(attrs, 'Spatial_resolution')
         print(tr('%s %s：缺值 %.1f%%，飽和 %.1f%%', '%s %s: missing %.1f%%, saturated %.1f%%')
               % (channel, raw.shape, 100. * missing.mean(), 100. * saturated.mean()))
 
         if not channel.startswith('TI'):
-            # VN01–VN11、SW01–SW04：反射率 rt = Lt·π/(F0/d²) = DN·Slope_reflectance + Offset_reflectance
+            # VN01–VN11、SW01–SW04、PI01–PI02：反射率 rt = Lt·π/(F0/d²) = DN·Slope_reflectance + Offset_reflectance
+            # 官方定義 (GCOM-C Data Users Handbook 4.1.3 (4) "solar zenith angle non-correction")：
+            # 已修正日地距離，未除 cos θ0；與 MODIS、AVHRR、GLI 的反射率慣例相同
             slope = float(self._attr(attrs, 'Slope_reflectance'))
             offset = float(self._attr(attrs, 'Offset_reflectance'))
             data = dn.astype(np.float32) * slope + offset
             data[missing] = np.nan
-
-            # 太陽天頂角 (tie point 每 Resampling_interval 像元一點) 線性內插到全解析度
-            print(tr('內插太陽天頂角 .........', 'Interpolating SZ .........'))
-            sz = self.geometry_field('Solar_zenith', data.shape)
-
-            cos_theta_0 = np.cos(np.deg2rad(sz))
-            data = data / cos_theta_0
-
-            print(np.nanmax(data), np.nanmin(data), np.nanmedian(data))
-            return data
+            self.saturated = saturated
+            self.sat_value = (int(self._attr(attrs, 'Mask', DEFAULT_MASK)) - 1) * slope + offset
+            return self._draw_saturated(channel, data, saturated)
 
         else:
             # TI01–TI02：輻射 Lt = DN·Slope + Offset，再以轉換表換成亮溫
@@ -261,6 +288,29 @@ class SgliFile:
             with np.errstate(invalid='ignore'):
                 bt = np.interp(data, R, TB, left=np.nan, right=np.nan) - 273.15
             return bt
+
+    def _draw_saturated(self, channel, data, saturated):
+        """單頻道飽和像元的畫法 ([sgli] saturation；見 Satima-PO.toml)。data 會被直接修改。"""
+        mode = self.saturation
+        if mode == 'value' or not saturated.any():
+            return data                     # 保留飽和值 (官方 L1B 的值)
+        if mode == 'nan':
+            data[saturated] = np.nan
+            return data
+        rest = saturated
+        if mode == 'lowgain' and channel in LOW_GAIN:
+            low = LOW_GAIN[channel]
+            with h5py.File(self.fullname, 'r') as h:
+                refl, low_sat = self._band_reflectance(h, low)
+            if refl.shape == data.shape:
+                use = saturated & np.isfinite(refl) & ~low_sat
+                data[use] = np.fmax(refl[use], data[use])       # 飽和值是下限
+                rest = saturated & ~use
+                print(tr('%s 飽和像元以 %s 取代 %.1f%%，%s 也飽和 (畫成最亮) %.1f%%',
+                         '%s saturated pixels replaced by %s: %.1f%%; %s also saturated (drawn brightest): %.1f%%')
+                      % (channel, low, 100. * use.mean(), low, 100. * rest.mean()))
+        data[rest] = max(SAT_REFL, self.sat_value)
+        return data
 
     def bilin_2d(self, data, interval, lon_mode=False):
         # (目前未使用，保留)
@@ -295,6 +345,20 @@ class SgliFile:
     def _resampling_interval(self, ds):
         return int(np.atleast_1d(ds.attrs.get('Resampling_interval', [10]))[0])
 
+    @staticmethod
+    def _direct_index(interval, field_shape, rows, cols):
+        """Geometry_data 為逐像元 (Resampling_interval = 1，例如 POL) 且要取的座標都是整數像元時，
+        回傳直接取值用的索引 (np.ix_)；否則 None (需要內插)。
+        POL 一個檔有 24117 × 1000 個點，交給樣條內插既慢又耗記憶體。"""
+        if interval != 1:
+            return None
+        ri, ci = np.rint(rows).astype(np.intp), np.rint(cols).astype(np.intp)
+        if not (np.allclose(ri, rows) and np.allclose(ci, cols)):
+            return None
+        if ri.min() < 0 or ci.min() < 0 or ri.max() >= field_shape[0] or ci.max() >= field_shape[1]:
+            return None
+        return np.ix_(ri, ci)
+
     def _pixel_coords(self, h, shape):
         """影像像元中心在 tie 參考網格 (Image_data 的 Number_of_lines × Number_of_pixels) 上的座標。
         同一檔案內有不同解析度的頻道 (例如 250 m 產品中的 SW01/SW02/SW04 為 1 km)，不能直接用像元編號。"""
@@ -315,6 +379,9 @@ class SgliFile:
         val = raw.astype(np.float64) * slope + offset
         if err is not None:
             val[raw == np.atleast_1d(err)[0]] = np.nan
+        direct = self._direct_index(interval, val.shape, rows, cols)
+        if direct is not None:              # 逐像元給值 (POL)：直接取，不內插
+            return val[direct].astype(np.float32)
         shape = (len(rows), len(cols))
         if not angle:
             return tiepoint.interp_field(val, interval, shape, rows, cols)
@@ -322,12 +389,6 @@ class SgliFile:
         s = tiepoint.interp_field(np.sin(rad), interval, shape, rows, cols)
         c = tiepoint.interp_field(np.cos(rad), interval, shape, rows, cols)
         return np.rad2deg(np.arctan2(s, c)).astype(np.float32)
-
-    def geometry_field(self, name, shape):
-        """Geometry_data 中的純量場 (例如 Solar_zenith) 線性內插到 shape；Error_DN 視為無效。"""
-        with h5py.File(self.fullname, 'r') as h:
-            rows, cols = self._pixel_coords(h, shape)
-            return self._geometry(h, name, rows, cols)
 
     def band_shape(self, band):
         with h5py.File(self.fullname, 'r') as h:
@@ -337,13 +398,11 @@ class SgliFile:
         """Lt_<band> 的 TOA 反射率 rt (未除 cosθs) 與飽和遮罩；可只讀取 [rows, cols] 範圍。"""
         ds = h['Image_data/Lt_%s' % band]
         attrs = ds.attrs
-        raw = ds[rows, cols]
-        dn = np.bitwise_and(raw, int(self._attr(attrs, 'Mask', 16383)))
-        missing = (raw == self._attr(attrs, 'Error_DN', 65535)) | (dn == MISSING_DN)
+        dn, missing, saturated = self._dn(attrs, ds[rows, cols])
         refl = dn.astype(np.float32) * float(self._attr(attrs, 'Slope_reflectance')) \
             + float(self._attr(attrs, 'Offset_reflectance'))
         refl[missing] = np.nan
-        return refl, (dn == SATURATION_DN) & ~missing
+        return refl, saturated
 
     def truecolor_stack(self, rows=slice(None), cols=slice(None)):
         """真實色所需資料 (只讀取 [rows, cols] 範圍)，shape (ny, nx, 10) float32：
@@ -385,6 +444,13 @@ class SgliFile:
             lats, lons = lat_ds[:], lon_ds[:]
             interval = self._resampling_interval(lat_ds)
             rows, cols = self._pixel_coords(geo, shape)
+        direct = self._direct_index(interval, lats.shape, rows, cols)
+        if direct is not None:              # 逐像元經緯度 (POL)：直接使用
+            lats, lons = lats[direct].astype(np.float32), lons[direct].astype(np.float32)
+            bad = (np.abs(lats) > 90.) | (np.abs(lons) > 360.)          # Error_value = -999
+            lats[bad] = np.nan
+            lons[bad] = np.nan
+            return lats, lons
         print(tr('內插經緯度 %s -> %s (間隔 %d) .........', 'Interpolating lat/lon %s -> %s (interval %d) .........')
               % (lats.shape, shape, interval))
         return tiepoint.interp_geo(lats, lons, interval, shape, rows, cols)
@@ -487,17 +553,22 @@ class SgliReader(SatReader):
     def select_band(self):
         kinds = set(f.kind for f in self.files)
         if len(kinds) > 1:
-            print(tr('注意：選到的檔案混有 VNR 與 IRS，只使用 %s 的檔案。',
-                     'WARNING: VNR and IRS files mixed; only %s files are used.') % self.files[0].kind)
+            print(tr('注意：選到的檔案混有 %s，只使用 %s 的檔案。',
+                     'WARNING: %s files mixed; only %s files are used.') % ('/'.join(sorted(kinds)), self.files[0].kind))
             self.files = [f for f in self.files if f.kind == self.files[0].kind]
         self.multifilesflag = len(self.files) > 1
         SgliFile.table_dirs = [os.getcwd(), self.cfg._home]
+        SgliFile.saturation = str(self.cfg.sgli.saturation).strip().lower()
         f0 = self.files[0]
         print(f0.fullname)
         if f0.kind == 'VNR':
             print('%d.TRUE COLOR (VN08/VN05/VN03) ' % TRUE_COLOR + ' '.join('%d.%s' % (k, v) for k, v in VNR_CHANNELS.items()))
             channel = ui.ask_int(tr('輸入頻道編號：', 'Channel: '), [TRUE_COLOR] + list(VNR_CHANNELS))
             self.channel_name = 'TrueColor' if channel == TRUE_COLOR else VNR_CHANNELS[channel]
+        elif f0.kind == 'POL':
+            print(POL_MENU)
+            channel = ui.ask_int(tr('輸入頻道編號：', 'Channel: '), POL_CHANNELS)
+            self.channel_name = POL_CHANNELS[channel]
         else:
             print(IRS_MENU)
             channel = ui.ask_int(tr('輸入頻道編號：', 'Channel: '), IRS_CHANNELS)
@@ -573,7 +644,31 @@ class SgliReader(SatReader):
         self.time = self.center_time(rowtime)
         if self.is_tir:
             self.report_eyetemp(self.data)
+        else:
+            self.report_saturation()
         return True
+
+    def report_saturation(self):
+        """裁切範圍內的飽和比例 (分母為有值或飽和的像元)；超過 [sgli] saturation_warning 時建議改用不飽和的頻道。"""
+        sat = self.crop(self.concat([f.saturated for f in self.files]))
+        for f in self.files:
+            f.saturated = None              # 整個檔的遮罩，用完即釋放
+        n = np.count_nonzero(sat | np.isfinite(self.data))
+        if n == 0 or not sat.any():
+            return
+        pct = 100. * np.count_nonzero(sat) / n
+        print(tr('裁切範圍內飽和 %.1f%% ([sgli] saturation = "%s")', 'Saturated within the crop: %.1f%% ([sgli] saturation = "%s")')
+              % (pct, SgliFile.saturation))
+        warn = float(self.cfg.sgli.saturation_warning)
+        if not (warn and pct > warn):
+            return
+        msg = tr('注意：%s 在反射率 %.2f 飽和，裁切範圍內 %.0f%% 的像元飽和',
+                 'WARNING: %s saturates at reflectance %.2f; %.0f%% of the cropped pixels are saturated') \
+            % (self.channel_name, self.files[0].sat_value, pct)
+        alt = [b for b in UNSATURATED.get(self.files[0].kind, ()) if b != self.channel_name]
+        if alt:
+            msg += tr('；畫雲建議改用 %s', '; for clouds use %s instead') % tr(' 或 ', ' or ').join(alt)
+        print(msg)
 
     def slice(self, georange, lats, lons):
         return self.slice_swath(lats, lons)

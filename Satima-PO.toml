@@ -66,6 +66,18 @@ lut = "C6.1"
 # false 或沒有地形檔時只算到大地水準面 (海平面)，山區在掃描邊緣可差數公里
 terrain = true
 
+[sgli]
+# SGLI 單頻道 (VN01–VN11、SW01–SW04、POL 的 PI01 / PI02) 飽和像元的畫法 (真實色另以 VN11 補值，不受影響；TI 亮溫不受影響)：
+#   "max"     = 畫成最亮 (白色；同 MODIS-L1B、GLI-L1B 的作法) (預設)
+#   "value"   = 保留飽和值 (官方 L1B 的值；satpy 亦同)：雲上呈均勻的灰色，例如 VN04 為 0.26、VN07 為 0.16
+#   "nan"     = 當成缺值 (畫成底色；SGLI 的底色在下方 [readers.SGLI-HDF5.image] 設為白色，看起來與 "max" 相同)
+#   "lowgain" = 高增益頻道以同波長的低增益頻道取代：VN07 <- VN08 (673.5 nm)、VN10 <- VN11 (868.5 nm)，
+#               低增益也飽和或其他頻道則畫成最亮 (OCSSW 的作法類似，但在高增益達飽和值的 75% 就切換)
+# 各頻道的飽和反射率見 docs/PO.md；畫雲建議用 VN11 (1.09 才飽和)
+saturation = "max"
+# 裁切範圍內飽和像元超過此百分比時，印出提醒並建議改用不飽和的頻道；0 = 不提醒
+saturation_warning = 30.0
+
 [eyetemp]
 # 紅外線頻道：印出中心點半徑 radius_deg (度) 內的最高亮溫
 enable = true
