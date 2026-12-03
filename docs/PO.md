@@ -4,7 +4,7 @@
 > (`Satima.toml` + `Satima-PO.toml`)、介面語言、圖片模式 (native / dpi) 與極軌的接續判定請看 [README.md](../README.md)。
 > PO 是三類之中改動最大的：與原本 Satima-PO 的差異列在 README 的「與原本三個程式的差異」。
 
-VIIRS、MODIS、AVHRR、METimage、OLCI、SLSTR、SGLI、FY-1C/1D MVISR、Landsat 等的單頻道 (反射率、亮溫配色表、DNB) 與真實色。
+VIIRS、MODIS、AVHRR、METimage、OLCI、SLSTR、SGLI、FY-1C/1D MVISR、Landsat、GOSAT / GOSAT-2 CAI 等的單頻道 (反射率、亮溫配色表、DNB) 與真實色。
 8 支原本各自獨立的腳本先整合成 Satima-PO，再併入 Satima；各格式的校正與演算法都留在自己的腳本裡。
 FY-1C/1D MVISR (`MVISR-L1B`) 由 `SatimaV3-FY1D-NSMC.py`、NSMC 格式的 NOAA AVHRR (`AVHRR-NSMC`) 由 `SatimaV3-NOAA-NSMC_accnumpy.py` 改寫，
 2026/11 加入 (見「FY-1C/1D MVISR」、「NOAA AVHRR/3 (NSMC 格式)」)。
@@ -60,6 +60,7 @@ Projection: 1.MERC  2.CYL  3.LCC
 | Landsat 飽和像元的畫法 | `[landsat] saturation`：`"max"` 畫成最亮 (預設)、`"value"` 保留飽和值 (官方值)、`"nan"` 當成缺值 | PO |
 | Landsat 全色銳化 | `[landsat] pansharpen`：ETM+ / OLI 真實色在小範圍 (輸出比 30 m 細) 時以 B8 (15 m) 比值銳化 (預設 true) | PO |
 | Landsat 真實色 CLOUD / CLOUD-SWIR 模式的白點 | `[landsat] cloud_white`：校正後反射率多少畫成全白 (預設 1.3) | PO |
+| GOSAT-2 CAI-2 真實色的亮度 | `[cai] brightness`：校正後的線性反射率乘上此係數再套用樣式 (預設 0.9，稍微調暗以免眼牆截成一片白；1.0 = 不調整；前後視都適用) | PO |
 | Landsat 真實色三個通道都飽和處 | `[landsat] tc_saturated`：`"white"` 畫成最亮 (預設)、`"gray"` 漸升到 0.99 的灰色、`"swir"` 灰底 × SWIR2 (B7) 的明暗 (雲頂細節)；後兩者不是量測值，標題與檔名加 `-SATGRAY` / `-SATSWIR` | PO |
 | SGLI 飽和像元的畫法 | `[sgli] saturation`：`"max"` 畫成最亮 (預設)、`"value"` 保留飽和值 (官方值)、`"nan"` 當成缺值、`"lowgain"` VN07 / VN10 以同波長的低增益 VN08 / VN11 取代；`saturation_warning`：裁切範圍內飽和超過此百分比時提醒 | PO |
 | 色表選單 | `[colormap] ir / wv`，可增減或調整順序 | PO |
@@ -112,6 +113,7 @@ Projection: 1.MERC  2.CYL  3.LCC
 | VIRS-L1B | TRMM VIRS | NASA PPS：`1B.TRMM.VIRS.*.V07A.HDF5`、`.V08A.nc` 與舊的 `1B01.*.7.HDF` (HDF4) | CH1、CH2 反射率，CH3–CH5 亮溫 |
 | LANDSAT-L1 | Landsat 1–9 MSS / TM / ETM+ / OLI-TIRS | USGS L1 GeoTIFF (Collection 1 / 2)：`L???_L1*_MTL.txt` + 各波段 `_B<n>.TIF` (資料目錄或下一層子資料夾；EarthExplorer 的 `.tar`、舊 C1 的 `.tar.gz` 不必解開)；同一次通過的相鄰景自動接成一段 | 各波段反射率 / 亮溫 (選單編號 = 波段編號)、真實色 (RGB / CORR / WV / CLOUD / CLOUD-SWIR；TM、ETM+、OLI；ETM+ / OLI 小範圍時 15 m 全色銳化) |
 | MODIS-L0 | Aqua、Terra MODIS | Level 0 封包 (PDS)：LAADS 的 `MYD00F` / `MOD00F.*.001.PDS(.bz2/.xz)`、接收站的 `P1540064*` / `P0420064*.PDS`；**依內容辨識**；定位需要 TLE；定標查找表以 `tools/fetch_modis_luts.py` 下載 (`[modis] lut` 選 C6.1 / C7 / OC) | 熱紅外 (日夜)、反射 B1–B19、B26 與真實色 (白天) |
+| CAI-L1B | GOSAT TANSO-CAI、GOSAT-2 TANSO-CAI-2 | NIES 的 HDF5：CAI-2 `GOSAT2TCAI2*_1BCCL1B*.h5`、CAI `GOSATTCAI*_1BTRB0*.h5` (CAI 尚未以實際檔案驗證)；同一次通過的相鄰景自動接成一段 | CAI-2：前視 B1–B5、後視 B6–B10 反射率 (選單編號 = 波段編號)、真實色 (前視 B3 / 合成綠光 / B2、後視 B8 / B7 / 合成藍光；General / CIRA / Worldview)；CAI：band 1–4 反射率 |
 
 SGLI 的 VN / SW / PI 反射率採官方定義 rt = πL·d²/F0 (已修正日地距離，**未除 cos(太陽天頂角)**；GCOM-C Data Users Handbook 4.1.3 (4)，
 與 MODIS、AVHRR、GLI 相同)，2026/12 以前 Satima 有除以 cos。真實色的 RGB 模式即官方組合 (VN08 / VN05 / VN03 的 rt 線性合成)。
@@ -130,7 +132,7 @@ PI01 在亮雲上飽和 (反射率約 0.76)，畫雲請用 PI02。陣列正中�
 
 各格式的起訖時間：VIIRS、METimage、AVHRR-NAT、OLCI、SLSTR 取自檔名；MODIS、MERSI、VIRR 檔名只有起始時間，以標稱的 5 分鐘計；
 AVHRR-NC 的檔名沒有結束時間，列表只顯示起始時間 (間隔 10 分鐘內的檔仍會接成一段)；SGLI 取自檔案的 Scene_start_time / Scene_end_time。AVHRR-NAT、AVHRR-NC 一次只讀一個檔。
-MVISR、AVHRR-NSMC、AVHRR-L1B 的起訖時間取自檔案的表頭 (精確到毫秒)；GLI、VIRS 也取自檔頭。AVHRR-L0 的起訖時間取自框的時間碼與框數。
+MVISR、AVHRR-NSMC、AVHRR-L1B 的起訖時間取自檔案的表頭 (精確到毫秒)；GLI、VIRS 也取自檔頭；CAI-2 取自檔內 Metadata 的 startDate / endDate (前視)，CAI 取自 frameAttribute/time 的頭尾。AVHRR-L0 的起訖時間取自框的時間碼與框數。
 
 ### VIIRS 的檔案
 
@@ -630,6 +632,68 @@ MVISR、AVHRR-NSMC、AVHRR-L1B 的起訖時間取自檔案的表頭 (精確到�
   但比值只取局部紋理，雲與海面不受影響，陸地植被邊緣可能有輕微亮暗邊。
 * 眼溫：Zeb (TM B6) 27.9 °C、Noul (TIRS B10) 22.3 °C。
 
+### GOSAT / GOSAT-2 TANSO-CAI (CAI-L1B)
+
+* 2019/09/01 Dorian (GOSAT-2 第 062 路徑的 016 / 017 景，18:13\~18:18Z，眼在 Abaco 島) 與 2024/10/07 Milton (065 路徑的
+  016 / 017 景，19:02\~19:08Z) 的 CAI-2 L1B (V0320、V0313) 驗證；樣本在 `D:\github\Satima\data`，一景約 470 MB。
+  GOSAT (初代) 的 CAI 沒有樣本：依 NIES GOSAT Product Format Descriptions 的表 6.1-2 寫成，只用照該結構做的合成檔測過流程。
+  CAI L1B+ (`TRBP`，已投影) 不支援。
+* 頻道選單 = 波段編號。CAI-2 前視 (向前 20°) B1\~B5 = 0.340、0.441、0.672、0.864、1.626 µm，後視 (向後 20°) B6\~B10 =
+  0.378、0.546、0.672、0.864、1.626 µm (中心波長以 NIES 光譜響應函數加權)；前視與後視是兩組影像，各有經緯度與逐列時間，
+  同一地點前視早約 65 秒。間距星下 0.46 km、邊緣 0.58 km，全幅約 1020 km；B5 / B10 是 1 km 波段 (產品中存成同一網格)。
+  CAI：band 1\~4 = 0.380、0.674、0.870 µm (500 m)、1.60 µm (1.5 km，產品已以最近鄰對齊到 band 3 網格)。
+* 反射率 = π L d² / F0 (**未除 cos(太陽天頂角)**，同 GLI、AVHRR)，d 用檔內逐列的 solarDistance。CAI-2 的 F0 以 NIES 光譜響應
+  函數 (CAI-2_Response_function.xlsx) 加權 ASTM E-490 驗證，與原腳本的值相差 < 0.3%；CAI 的 F0 沿用原腳本 (沒有光譜響應可驗證)。
+* **CAI-2 感度衰退校正**：L1B 輻亮度乘上 NIES 公布的係數 (Railroad Valley 替代定標、衛星交叉定標、月球定標；每年 4 月、10 月
+  更新的 CAI-2_Sensitivity_degradation_factors.xlsx，程式內為 2025/10/01 版)：
+  CalCoef(t) = 1 / (β + Σ αᵢ (tᵢ − tᵢ₋₁) + α_N (t − t_N−1))，t 為 2018/10/29 (發射日) 起算的天數。
+  表中的 scaling_factor 即 β (0.88\~1.11)。表內的公式寫成 1 / (1 + β + …)，照字面係數約 0.5，Dorian 深對流雲 869 nm 的反射率
+  (除 cos) 會由 0.90 變成 0.46；以 β 為整個常數項時 B4 與 B9 (前後視同波長) 都是 0.96，紫外 B1 在 2019 年 (原值 0.93) 與 2024 年
+  (原值 0.79，衰退) 校正後為 0.91、0.95，所以採用後者。Dorian 的係數 B2 ×0.906、B3 ×1.002、B4 ×1.067、B9 ×1.059。
+  觀測日晚於係數表的最後日期時以最後一段斜率外推並印出提醒；新的係數表發布後更新 `CAI2_DEGRADATION`。CAI 沒有衰退校正。
+* **飽和**：saturationFlag_FWD / _BWD 的 Bit7 = 該視角第 1 個波段 (B1 / B6) … Bit3 = 第 5 個 (B5 / B10)，與 NIES 格式文件一致
+  (檔內屬性寫 Bit0 = Band 1 是錯的，Bit0\~2 全為 0)。可見光在雲上大量飽和：Dorian 一景 B1 14%、B2 24%、B3 25%、B6 23%、
+  B7 19%、B8 26%，裁切到颱風中心 4° 見方時 B3 98%；B4 / B9 (0.864) 與 B5 / B10 幾乎不飽和 (B9 0.03%)，**畫颱風請用 B4 / B9**
+  (飽和超過 30% 時會印出提醒)。飽和像元的值隨偵測器不同 (B3 輻亮度 232\~412，比未飽和的最大值 263 還高)，不是真值也不能當下限，
+  單波段畫成最亮。CAI 的旗標為 bit 0\~3 = band 1\~4，文件寫「0 = 飽和」，沒有樣本可驗證，依兩種旗標值的反射率中位數自動判斷。
+* 無效值 −9999：掃描帶兩側 B1 約 22 欄、B2 16 欄、B5 / B10 約 118 欄 (1 km 波段幅寬較窄)；真實色缺任一通道處為透明。
+* 相鄰景前後各重疊 100 列 (frameLineMargin)，重疊列的時間與數值完全相同，接景時依觀測時間只留一份：Dorian 016 / 017 接縫處
+  逐列時間間隔都是 0.064 s、緯度步長一致。
+* **真實色** (CAI-2；前視 = 選單 0、後視 = 選單 11，輸出檔名 `TrueColor-FWD` / `TrueColor-BWD`)。
+  **前視**：R = B3、B = B2、G = 合成綠光。前視沒有綠光，後視的 B7 (0.546) 與前視相差 40° 視角、65 秒，
+  雲頂的視差在前後視之間約為雲高的 0.8 倍 (15 km 的雲頂差約 12 km)，混用時雲邊會有色邊，所以不用。合成綠光同 Satima GEO
+  給 ABI 的作法：G = 0.91 × 0.976 B^0.668 R^0.347 + 0.09 × B4，在 Rayleigh 校正後計算 (General 樣式在只做 sunz 的反射率上計算)。
+  B2、B3 飽和處 (厚雲，Dorian 中心 4° 見方約 63%) 以同一像元的 B4 代替，兩者都飽和時綠光也用 B4 (中性的白 / 灰)，
+  所以厚雲是 B4 的灰階紋理。
+  校正後的線性反射率再乘上 `[cai] brightness` (預設 0.9) 才套用樣式：0.46 km 的厚雲迎光面常超過 1 (Dorian 眼牆 ±0.4° 內約 4 成)，
+  不調整時 General 樣式的眼牆截成一片白 (截斷 50%)、Worldview 幾乎全白；×0.9 後 General 截斷降到 1%，CIRA 變化很小。
+  - 以後視 B7 檢驗：檔內 ForwardBackwardCollocation 的 index_BWD_line / pixel (**1 起算**，減 1 後經緯度差約 0.15 km) 把後視對到
+    前視；取兩視角閃耀角 > 35°、前視 B3 與後視 B8 (同為 0.672) 相差 < 3%、未飽和的像元 (四景約 2.4 萬點)。合成 / B7 中位數：
+    雲 1.02、植被 0.97、霾 1.10、晴空深海 1.21。以 B7 重新擬合 (k 0.947、B^0.284 R^0.716) 各類都在 ±2% 內，兩個個案互相驗證也在 5% 內，
+    但 B7 在雲上本身比 B2、B3 低約 5% (相對定標)，海面與雲的灰階偏紫；與同一天 NASA GIBS 的 Aqua MODIS、S-NPP VIIRS 真實色比較，
+    反而是 AHI 係數最接近，所以沿用 AHI 係數。
+  - 巴哈馬淺灘 / 閃耀區的實測 B7 為紅光的 1.4\~1.6 倍，只用藍、紅的合成綠光做不到 (MODIS 的土耳其藍在 CAI-2 偏藍)。試過在
+    前後視一致處 (B3 ≈ B8) 改用 B3 × B7 / B8，但閃耀區前後視亮度不同，可用的像元只有 5%，沒有採用。
+  - CREFL 的氣體吸收借用 MODIS 相近波段 (同 FY-3；0.378、0.864 只算臭氧)，Rayleigh 光學厚度隨 height_FWD / _BWD 減少。
+
+  **後視**：R = B8 (0.672)、G = B7 (0.546) × 1.077、B = 合成藍光。綠光是實測的，植被比前視綠 (與 MODIS 一致)，
+  坎佩切淺灘、巴哈馬淺灘也呈青綠色。前後視的雲頂視差不同，兩張真實色的颱風眼位置差約雲高 × 0.8。
+  - 綠光白平衡：B7 在雲上比 B8 低 7% (Rayleigh 校正後 0.926\~0.929，Dorian、Milton 各亮度級一致；前視 B2 / B3 為 0.96\~0.99)，
+    不調整時雲偏粉紅，所以乘 1 / 0.928 (`BWD_GREEN_WB`，只用於真實色，不是定標修正)。
+  - 合成藍光在 Rayleigh 校正後計算：B = 0.949 × B6^0.699 × B8^0.531 × B7^−0.230 (B6 為 0.378 µm 紫外)。指數以前視 B2 擬合
+    (同上的同位點；海洋、霾、植被、雲等權；兩個個案互相交叉驗證 ±7%)；k 由擬合的 0.914 改為讓雲的藍 / 紅與前視 B2 / B3 相同
+    (否則雲偏黃)。對前視 B2 的比值：海洋 1.01、霾 1.05、植被 1.14 (植被略偏青)、雲 1.00。
+  - 淺灘 (水把紅光吸光、B7 很亮) 的紅光項讓藍光少 1/3、顯示成綠色，所以在 B7/B8 1.3→1.7 且 B9/B8 1.2→0.9 (水體；
+    植被 B9/B8 > 2) 之間漸變為不含紅光的 0.944 × B6^0.591 × B7^0.409 (淺灘 0.98\~1.01)。
+  - General 樣式以 CREFL 反算把 0.441 µm 的 Rayleigh 與臭氧加回合成藍光 (直接用 TOA 的 B6 合成會太藍：0.378 µm 的 Rayleigh
+    約為 0.441 µm 的 1.9 倍)。
+  - 任一可見光波段 (B6、B7、B8；Dorian 中心 4° 見方約 55\~64%) 飽和的像元畫成白色，亮度取 B9 與未飽和的 B8、B7 × 1.077
+    中最大者。合成藍光要三個波段都有，只換掉飽和的那一個 (像前視那樣) 會在雲核外圍留下一圈黃綠色
+    (B8 飽和而 B7 未飽和處 B9 比 B7 × 1.077 暗約 4%)。
+* 定位：檔內逐像元的經緯度 (DEM 正射校正的地表位置；CAI-2 以 B4 / B9 為基準，絕對精度 120 m)。前後視的衛星天頂角約 22°
+  (沿軌方向)，雲頂被定位在離衛星較遠的一側，位移約為雲高 × 0.4 (15 km 的雲頂約 6 km)：降軌時前視往南南西、後視往北北東偏，
+  颱風眼的位置也會偏這麼多。
+
 ## 真實色校正檢查
 
 | | 太陽天頂角校正 | Rayleigh (CREFL) | O3 | H2O | 地形高度 | 銳化 | 增強 |
@@ -641,6 +705,7 @@ MVISR、AVHRR-NSMC、AVHRR-L1B 的起訖時間取自檔案的表頭 (精確到�
 | SGLI | ✔ | ✔ (JAXA ATBD 的 τR) | 氣候值 300 DU (JAXA Koz) | — | — 海平面 | — (皆 250 m) | CIRA / WorldView |
 | MVISR | ✔ | ✔ (波段範圍估算的 τR) | 氣候值 0.319 cm-atm | — | — 海平面 | — | CIRA / WorldView；另有厚冰雲的頻道間增益 |
 | Landsat | ✔ | ✔ (中心波長的 τR；感測器天頂角視為 0) | 氣候值 0.319 cm-atm (MODIS CREFL 係數) | — | — 海平面 | — | CIRA / WorldView |
+| CAI-2 | ✔ | ✔ (中心波長的 τR) | 氣候值 0.319 cm-atm (MODIS CREFL 係數) | ✔ 紅光 (MODIS 係數) | ✔ height_FWD / _BWD | — | CIRA / WorldView；前視綠光、後視藍光為合成 |
 
 SGLI 真實色採 JAXA 的 L1B RGB 組合 R = VN08、G = VN05、B = VN03。VN08 / VN05 在亮雲上會飽和 (約 0.49 / 0.67)，飽和像元以
 VN11 (868.5 nm 低增益) 補值，避免雲偏青色；此補值為 Satima 的處理，非 JAXA 官方作法。
@@ -667,6 +732,13 @@ CREFL 的 `chand`、`csalbr`、合成公式、太陽天頂角校正與增強曲�
   選單有通道 3 但選了會中斷；定位點平均分布在 0\~2047 像元 (應為 25\~2025)，且使用 scipy 1.14 已移除的 interp2d；QC 以第 2 / 98 百分位剔除係數
   (只套用在 CH1、CH4，每個檔固定改掉 4% 的掃描線)；掃描線時間都用第一條的日期；範圍內沒有資料時會中斷。
   可見光係數多除的 1000 / 10、紅外係數的順序、非線性修正都是對的 (NSMC 格式與 NOAA KLM 不同)
+- GOSAT / GOSAT-2 (`SatimaV3-GOSAT-loop.py`、`SatimaV3-GOSAT-2-loop.py`，2026/12 加入時)：GOSAT 的腳本不論選哪個波段都讀
+  `band3Radiance`，再除以所選波段的 F0 (例如選 band 4 會得到 band 3 × 952.575 / 252.311，亮 3.8 倍)；兩支都沒有乘日地距離 d²
+  (±3.4%)，GOSAT-2 沒有感度衰退校正 (2019 年 B2 偏高約 10%、B4 偏低約 6%)；−9999 的無效欄沒有遮掉 (反射率變成很大的負值)；飽和像元沒有處理
+  (B2 / B3 在雲上約 25%，值隨偵測器不同而出現條紋)；多景以 `np.vstack` 直接相接，相鄰景重疊的 200 列重複出現；
+  選檔範圍檢查用的是檔名長度 `len(h5f)`；裁切範圍少一列一行，範圍內沒有資料時回傳 3 個值而呼叫端要 4 個 (會中斷)；
+  中心時間取裁切範圍中間列的時間 (改為最接近中心點的像元)；檔名時間的備用格式字串多了一個 `d` (`'d%Y%m%d%H%M'`，未被用到)；
+  開啟的 HDF5 檔沒有關閉；GOSAT-2 的選單沒有標示前視 / 後視。F0 (GOSAT-2) 與資料集名稱、時間格式都是對的
 
 ## 新增衛星
 

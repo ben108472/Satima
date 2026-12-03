@@ -7,7 +7,7 @@ layered config files. 中文版: [README.md](README.md)
 |---|---|---|---|
 | **GEO** geostationary satellites | Himawari, GOES, GK-2A, MTG, MTSAT, COMS, GMS, Meteosat… | `sensors/geo/` (18 formats) | [docs/en/GEO.md](docs/en/GEO.md) |
 | **MW** microwave radiometers | AMSR2/3, GMI, SSMIS, SSM/I, ATMS, AMSU-A, MWRI (FY-3A\~H), NASA PPS L1C… | `sensors/mw/` (13 formats) | [docs/en/MW.md](docs/en/MW.md) |
-| **PO** polar-orbiting imagers | VIIRS, MODIS, AVHRR, METimage, OLCI, SLSTR, SGLI, GLI, TRMM VIRS, FY-1 MVISR, FY-3 MERSI / VIRR, Landsat | `sensors/po/` (18 formats) | [docs/en/PO.md](docs/en/PO.md) |
+| **PO** polar-orbiting imagers | VIIRS, MODIS, AVHRR, METimage, OLCI, SLSTR, SGLI, GLI, TRMM VIRS, FY-1 MVISR, FY-3 MERSI / VIRR, Landsat, GOSAT / GOSAT-2 CAI | `sensors/po/` (19 formats) | [docs/en/PO.md](docs/en/PO.md) |
 
 ## Running
 

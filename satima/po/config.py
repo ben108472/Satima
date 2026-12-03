@@ -48,6 +48,9 @@ DEFAULTS = {
         'cloud_white': 1.3,                  # 真實色 CLOUD 模式畫成全白的反射率 (太陽天頂角與 Rayleigh 校正後)
         'tc_saturated': 'white',             # 真實色三個通道都飽和處："white" / "gray" / "swir" (後兩者非量測值)
     },
+    'cai': {
+        'brightness': 0.9,                   # GOSAT-2 CAI-2 真實色的亮度係數 (乘在校正後的線性反射率上；1 = 不調整)
+    },
     'eyetemp': {
         'enable': True,                      # 紅外線頻道：印出中心點附近的最高亮溫
         'radius_deg': 0.5,
@@ -137,6 +140,9 @@ def validate(cfg):
     if not isinstance(cfg.landsat.pansharpen, bool):
         fail('[landsat] pansharpen 須為 true 或 false (目前為 %r)', '[landsat] pansharpen must be true or false (got %r)',
              cfg.landsat.pansharpen)
+    if not (_is_num(cfg.cai.brightness) and 0.3 <= cfg.cai.brightness <= 2.0):
+        fail('[cai] brightness 須為 0.3～2.0 的係數 (目前為 %r)',
+             '[cai] brightness must be a factor from 0.3 to 2.0 (got %r)', cfg.cai.brightness)
     e = cfg.eyetemp
     if not (_is_num(e.radius_deg) and e.radius_deg > 0):
         fail('[eyetemp] radius_deg 須為正數 (目前為 %r)', '[eyetemp] radius_deg must be a positive number (got %r)',

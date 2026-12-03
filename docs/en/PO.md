@@ -4,7 +4,7 @@
 > (`Satima.toml` + `Satima-PO.toml`), the interface language, the image modes (native / dpi) and the continuity rules for polar orbiters, see [README.en.md](../../README.en.md).
 > PO is the family that changed most of the three: the differences from the original Satima-PO are listed under "Differences from the original three programs" in the README.
 
-Single channels (reflectance, brightness temperature with colormaps, DNB) and true color from VIIRS, MODIS, AVHRR, METimage, OLCI, SLSTR, SGLI, FY-1C/1D MVISR, Landsat and others.
+Single channels (reflectance, brightness temperature with colormaps, DNB) and true color from VIIRS, MODIS, AVHRR, METimage, OLCI, SLSTR, SGLI, FY-1C/1D MVISR, Landsat, GOSAT / GOSAT-2 CAI and others.
 The 8 scripts, originally independent of each other, were first integrated into Satima-PO and then merged into Satima; the calibration and algorithms of each format remain in its own script.
 FY-1C/1D MVISR (`MVISR-L1B`) was rewritten from `SatimaV3-FY1D-NSMC.py` and NOAA AVHRR in NSMC format (`AVHRR-NSMC`) from `SatimaV3-NOAA-NSMC_accnumpy.py`,
 both added in 2026/11 (see "FY-1C/1D MVISR" and "NOAA AVHRR/3 (NSMC format)").
@@ -60,6 +60,7 @@ Image title: Haikui
 | Landsat saturated pixels | `[landsat] saturation`: `"max"` drawn brightest (default), `"value"` keeps the saturation value (the official value), `"nan"` treated as missing | PO |
 | Landsat pan sharpening | `[landsat] pansharpen`: ETM+ / OLI true color over small areas (output finer than 30 m) is ratio-sharpened with B8 (15 m) (default true) | PO |
 | White point of the Landsat true color CLOUD / CLOUD-SWIR modes | `[landsat] cloud_white`: corrected reflectance drawn as full white (default 1.3) | PO |
+| Brightness of the GOSAT-2 CAI-2 true color | `[cai] brightness`: the corrected linear reflectance is multiplied by this factor before the style is applied (default 0.9, slightly darker so the eyewall is not clipped to flat white; 1.0 = no adjustment; both views) | PO |
 | Landsat true color where all three channels are saturated | `[landsat] tc_saturated`: `"white"` drawn brightest (default), `"gray"` gray ramping to 0.99, `"swir"` the gray times the SWIR2 (B7) brightness pattern (cloud-top detail); the last two are not measurements and add `-SATGRAY` / `-SATSWIR` to the title and file name | PO |
 | SGLI saturated pixels | `[sgli] saturation`: `"max"` drawn brightest (default), `"value"` keeps the saturation value (the official value), `"nan"` treated as missing, `"lowgain"` replaces VN07 / VN10 with the low-gain VN08 / VN11 of the same wavelength; `saturation_warning`: reminder when more than this percentage of the crop is saturated | PO |
 | Colormap menu | `[colormap] ir / wv`; items can be added, removed or reordered | PO |
@@ -112,6 +113,7 @@ Every sample of the swath carries its own latitude / longitude. The two image mo
 | VIRS-L1B | TRMM VIRS | NASA PPS: `1B.TRMM.VIRS.*.V07A.HDF5`, `.V08A.nc` and the older `1B01.*.7.HDF` (HDF4) | CH1, CH2 reflectance, CH3–CH5 brightness temperature |
 | LANDSAT-L1 | Landsat 1–9 MSS / TM / ETM+ / OLI-TIRS | USGS L1 GeoTIFF (Collection 1 / 2): `L???_L1*_MTL.txt` + one `_B<n>.TIF` per band (data directory or one subfolder below; EarthExplorer `.tar` and old C1 `.tar.gz` need not be extracted); adjacent scenes of one pass are joined automatically | reflectance / brightness temperature of each band (menu number = band number), true color (RGB / CORR / WV / CLOUD / CLOUD-SWIR; TM, ETM+, OLI; 15 m pan sharpening for ETM+ / OLI over small areas) |
 | MODIS-L0 | Aqua, Terra MODIS | Level 0 packets (PDS): LAADS `MYD00F` / `MOD00F.*.001.PDS(.bz2/.xz)`, direct-broadcast `P1540064*` / `P0420064*.PDS`; **detected by content**; navigation needs TLEs; calibration LUTs via `tools/fetch_modis_luts.py` (`[modis] lut` picks C6.1 / C7 / OC) | thermal IR (day and night), reflective B1–B19, B26 and true color (day) |
+| CAI-L1B | GOSAT TANSO-CAI, GOSAT-2 TANSO-CAI-2 | NIES HDF5: CAI-2 `GOSAT2TCAI2*_1BCCL1B*.h5`, CAI `GOSATTCAI*_1BTRB0*.h5` (CAI not yet verified with a real file); adjacent frames of the same pass are joined automatically | CAI-2: forward B1–B5, backward B6–B10 reflectance (menu number = band number), true color (forward B3 / synthetic green / B2, backward B8 / B7 / synthetic blue; General / CIRA / Worldview); CAI: band 1–4 reflectance |
 
 SGLI VN / SW / PI reflectances follow the official definition rt = πL·d²/F0 (Sun–Earth distance corrected, **not divided by cos(solar zenith angle)**;
 GCOM-C Data Users Handbook 4.1.3 (4), the same convention as MODIS, AVHRR and GLI); before 2026/12 Satima divided by cos. The RGB true color mode is the
@@ -134,7 +136,7 @@ A faint dark stripe in the middle of the array (around column 503) is a property
 
 Start and end times of each format: for VIIRS, METimage, AVHRR-NAT, OLCI and SLSTR they are taken from the file name; MODIS, MERSI and VIRR file names only have the start time, so the nominal 5 minutes is assumed;
 AVHRR-NC file names have no end time, so the listing shows only the start time (files within 10 minutes of each other are still joined into one segment); SGLI uses Scene_start_time / Scene_end_time from the file. AVHRR-NAT and AVHRR-NC read only one file at a time.
-For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the header of the file (to the millisecond); GLI and VIRS also use the header. For AVHRR-L0 they come from the time codes and the number of frames.
+For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the header of the file (to the millisecond); GLI and VIRS also use the header; CAI-2 uses startDate / endDate (forward view) in the file Metadata, CAI the first and last frameAttribute/time. For AVHRR-L0 they come from the time codes and the number of frames.
 
 ### VIIRS files
 
@@ -754,6 +756,87 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
   and vegetation edges on land may show slight halos.
 * Eye temperature: Zeb (TM B6) 27.9 °C, Noul (TIRS B10) 22.3 °C.
 
+### GOSAT / GOSAT-2 TANSO-CAI (CAI-L1B)
+
+* Verified with CAI-2 L1B (V0320, V0313) of Dorian on 2019/09/01 (GOSAT-2 path 062, frames 016 / 017, 18:13\~18:18Z, eye over Abaco)
+  and Milton on 2024/10/07 (path 065, frames 016 / 017, 19:02\~19:08Z); samples in `D:\github\Satima\data`, about 470 MB per frame.
+  There is no sample of the first GOSAT's CAI: that part follows Table 6.1-2 of the NIES GOSAT Product Format Descriptions and was only
+  run on synthetic files built with that structure. CAI L1B+ (`TRBP`, map-projected) is not supported.
+* Menu number = band number. CAI-2 forward view (20° forward) B1\~B5 = 0.340, 0.441, 0.672, 0.864, 1.626 µm, backward view (20° backward)
+  B6\~B10 = 0.378, 0.546, 0.672, 0.864, 1.626 µm (center wavelengths weighted by the NIES spectral response functions). The forward and
+  backward views are two separate images, each with its own lat/lon and line times; the forward view sees a point about 65 s earlier.
+  Pixel spacing is 0.46 km at nadir and 0.58 km at the edge, swath about 1020 km; B5 / B10 are 1 km bands (stored on the same grid).
+  CAI: band 1\~4 = 0.380, 0.674, 0.870 µm (500 m) and 1.60 µm (1.5 km, registered to the band 3 grid by nearest neighbor in the product).
+* Reflectance = π L d² / F0 (**not divided by cos(solar zenith)**, as for GLI and AVHRR) with the per-line solarDistance in the file.
+  The CAI-2 F0 were checked by weighting ASTM E-490 with the NIES spectral responses (CAI-2_Response_function.xlsx): within 0.3% of the
+  original script. The CAI F0 are those of the original script (no spectral response to check them).
+* **CAI-2 degradation correction**: the L1B radiance is multiplied by the NIES coefficient (vicarious calibration at Railroad Valley,
+  cross-calibration and lunar calibration; CAI-2_Sensitivity_degradation_factors.xlsx, updated every April and October; the program has the
+  2025/10/01 version):
+  CalCoef(t) = 1 / (β + Σ αᵢ (tᵢ − tᵢ₋₁) + α_N (t − t_N−1)), t = days since 2018/10/29 (launch).
+  The scaling_factor of the table is β (0.88\~1.11). The formula in the table reads 1 / (1 + β + …), which taken literally gives coefficients
+  of about 0.5 and turns the 869 nm reflectance (divided by cos) of Dorian's deep convection from 0.90 into 0.46; with β as the whole
+  constant term B4 and B9 (same wavelength, forward and backward) both become 0.96, and the UV B1 of 2019 (raw 0.93) and 2024 (raw 0.79,
+  degraded) become 0.91 and 0.95, so the latter reading is used. Dorian: B2 ×0.906, B3 ×1.002, B4 ×1.067, B9 ×1.059.
+  Dates after the last date of the table extrapolate the last slope and print a note; update `CAI2_DEGRADATION` when a new table is
+  released. CAI has no degradation correction.
+* **Saturation**: in saturationFlag_FWD / _BWD Bit7 = the first band of the view (B1 / B6) … Bit3 = the fifth (B5 / B10), as in the NIES
+  format document (the attribute in the file says Bit0 = Band 1, which is wrong: Bit0\~2 are always 0). The visible bands saturate a lot
+  over cloud: in one Dorian frame B1 14%, B2 24%, B3 25%, B6 23%, B7 19%, B8 26%, and B3 98% in a 4° box around the center; B4 / B9 (0.864)
+  and B5 / B10 hardly saturate (B9 0.03%), so **use B4 / B9 for typhoons** (a note is printed above 30%). The values of saturated pixels
+  depend on the detector (B3 radiance 232\~412, above the unsaturated maximum of 263): they are neither true values nor a lower bound,
+  and single bands draw them as brightest. CAI flags: bit 0\~3 = band 1\~4; the document says "0 = saturated", which cannot be checked
+  without a sample, so the reader picks the flag value whose pixels have the higher median reflectance.
+* Invalid value −9999: at both swath edges about 22 columns of B1, 16 of B2 and 118 of B5 / B10 (narrower 1 km swath); true color is
+  transparent where any channel is missing.
+* Adjacent frames overlap by 100 lines on each side (frameLineMargin); the overlapping lines have identical times and values, and only one
+  copy is kept by observation time: across the Dorian 016 / 017 seam the line interval is 0.064 s everywhere and the latitude step is uniform.
+* **True color** (CAI-2; forward = menu 0, backward = menu 11, output names `TrueColor-FWD` / `TrueColor-BWD`).
+  **Forward**: R = B3, B = B2, G = synthetic green. The forward view has no green band; the backward B7 (0.546)
+  differs by 40° of viewing angle and 65 s, and the parallax of cloud tops between the two views is about 0.8 × cloud height (about 12 km
+  for 15 km tops), which would give colored cloud edges. The synthetic green is the one Satima GEO uses for ABI:
+  G = 0.91 × 0.976 B^0.668 R^0.347 + 0.09 × B4, computed after Rayleigh correction (on the sunz-only reflectance for the General style).
+  Where B2 or B3 saturate (thick cloud, about 63% of a 4° box at Dorian's center) they are replaced by B4 of the same pixel, and where both
+  saturate the green is B4 as well (neutral white / gray), so thick cloud shows the B4 gray-level texture.
+  The corrected linear reflectance is then multiplied by `[cai] brightness` (default 0.9) before the style is applied: sunlit thick cloud
+  at 0.46 km often exceeds 1 (about 40% within ±0.4° of Dorian's eyewall), so without it the General eyewall is clipped to flat white
+  (50% clipped) and Worldview is almost all white; with ×0.9 the General clipping drops to 1%, while CIRA changes little.
+  - Checked against the backward B7: ForwardBackwardCollocation index_BWD_line / pixel (**1-based**; minus 1 the lat/lon differ by about
+    0.15 km) map the backward view onto the forward view; pixels with glint angle > 35° in both views, forward B3 and backward B8 (both
+    0.672) within 3%, and no saturation (about 24,000 points in four frames). Median synthetic / B7: cloud 1.02, vegetation 0.97, haze 1.10,
+    clear deep ocean 1.21. A refit to B7 (k 0.947, B^0.284 R^0.716) is within ±2% for every class and within 5% when each case is fitted and
+    the other tested, but B7 itself is about 5% lower than B2 and B3 over cloud (relative calibration), and the ocean and gray clouds turn
+    purple; compared with NASA GIBS true color of Aqua MODIS and S-NPP VIIRS of the same days the AHI coefficients look closest, so they are kept.
+  - Over the Bahama banks / glint the measured B7 is 1.4\~1.6 × red, which no synthetic green from blue and red can reproduce (the turquoise
+    of MODIS comes out bluish in CAI-2). Using B3 × B7 / B8 where the views agree (B3 ≈ B8) was tried, but in glint the two views differ in
+    brightness and only 5% of the pixels qualified, so it was not adopted.
+  - CREFL gas absorption borrows the nearby MODIS bands (as for FY-3; 0.378 and 0.864 only ozone); the Rayleigh optical depth decreases
+    with height_FWD / _BWD.
+
+  **Backward**: R = B8 (0.672), G = B7 (0.546) × 1.077, B = synthetic blue. The green is measured, so vegetation is greener than in the
+  forward view (as in MODIS) and the Campeche and Bahama banks are blue-green. The cloud-top parallax differs between the views, so the
+  eye in the two true color images is offset by about 0.8 × cloud height.
+  - Green white balance: over cloud B7 is 7% lower than B8 (0.926\~0.929 after Rayleigh correction, the same for Dorian, Milton and every
+    brightness bin; forward B2 / B3 is 0.96\~0.99), which makes clouds pink, so B7 is multiplied by 1 / 0.928 (`BWD_GREEN_WB`, true color
+    only, not a calibration correction).
+  - The synthetic blue is computed after Rayleigh correction: B = 0.949 × B6^0.699 × B8^0.531 × B7^−0.230 (B6 is the 0.378 µm UV band).
+    The exponents were fitted to the forward B2 (same collocated points; ocean, haze, vegetation and cloud weighted equally; ±7% when each
+    case is fitted and the other tested); k was raised from the fitted 0.914 so the blue / red of cloud equals the forward B2 / B3
+    (otherwise clouds turn yellow). Ratio to the forward B2: ocean 1.01, haze 1.05, vegetation 1.14 (slightly cyan), cloud 1.00.
+  - Over shallow banks (water absorbs the red, B7 is bright) the red term leaves the blue 1/3 too low and the banks turn green, so between
+    B7/B8 1.3→1.7 and B9/B8 1.2→0.9 (water; vegetation has B9/B8 > 2) it blends into 0.944 × B6^0.591 × B7^0.409, which has no red
+    term (banks 0.98\~1.01).
+  - For the General style the 0.441 µm Rayleigh and ozone are added back to the synthetic blue by inverting CREFL (synthesizing from the
+    TOA B6 would be far too blue: the Rayleigh at 0.378 µm is about 1.9 × that at 0.441 µm).
+  - Pixels where any visible band (B6, B7, B8; about 55\~64% of a 4° box at Dorian's center) saturates are drawn white, with the
+    brightness = max of B9 and the unsaturated B8 and B7 × 1.077. The synthetic blue needs all three bands; replacing only the saturated
+    one (as in the forward view) leaves a yellow-green ring around the cloud core (where B8 saturates but B7 does not, B9 is about 4%
+    darker than B7 × 1.077).
+* Navigation: per-pixel lat/lon in the file (DEM-orthorectified surface position; CAI-2 refers to B4 / B9, absolute accuracy 120 m). The
+  sensor zenith of the two views is about 22° (along track), so cloud tops are placed on the side away from the satellite by about
+  0.4 × cloud height (about 6 km for 15 km tops): on a descending pass the forward view shifts them SSW and the backward view NNE, and the
+  typhoon eye shifts as much.
+
 ## True color correction check
 
 | | Solar zenith angle correction | Rayleigh (CREFL) | O3 | H2O | Terrain height | Sharpening | Enhancement |
@@ -765,6 +848,7 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
 | SGLI | ✔ | ✔ (τR from the JAXA ATBD) | climatology 300 DU (JAXA Koz) | — | — sea level | — (all 250 m) | CIRA / WorldView |
 | MVISR | ✔ | ✔ (τR estimated from the band limits) | climatology 0.319 cm-atm | — | — sea level | — | CIRA / WorldView; plus inter-channel gains from thick ice cloud |
 | Landsat | ✔ | ✔ (τR at the center wavelength; sensor zenith taken as 0) | climatology 0.319 cm-atm (MODIS CREFL coefficients) | — | — sea level | — | CIRA / WorldView |
+| CAI-2 | ✔ | ✔ (τR at the center wavelength) | climatology 0.319 cm-atm (MODIS CREFL coefficients) | ✔ red (MODIS coefficients) | ✔ height_FWD / _BWD | — | CIRA / WorldView; synthetic forward green / backward blue |
 
 SGLI true color uses JAXA's L1B RGB combination R = VN08, G = VN05, B = VN03. VN08 / VN05 saturate over bright cloud (at about 0.49 / 0.67); saturated pixels are filled in from
 VN11 (868.5 nm, low gain) to keep clouds from turning cyan; this fill is Satima's own processing, not an official JAXA method.
@@ -791,6 +875,15 @@ terrain corrections, sharpening methods and enhancement fine-tuning remain in th
   the menu offered channel 3 but selecting it crashed; the tie points were spread evenly over pixels 0\~2047 (should be 25\~2025), using interp2d which scipy 1.14 removed; the QC dropped coefficients outside the 2nd / 98th percentiles
   (only for CH1 and CH4, always changing 4% of the scan lines of every file); all scan lines used the date of the first one; it crashed when there was no data in the range.
   The extra division by 1000 / 10 of the visible coefficients, the order of the infrared coefficients and the nonlinearity correction were correct (the NSMC format differs from NOAA KLM)
+- GOSAT / GOSAT-2 (`SatimaV3-GOSAT-loop.py`, `SatimaV3-GOSAT-2-loop.py`, when they were added in 2026/12): the GOSAT script reads
+  `band3Radiance` whatever band is chosen and divides it by the F0 of the chosen band (band 4 gives band 3 × 952.575 / 252.311, 3.8 times too
+  bright); neither applies the Earth–Sun distance d² (±3.4%), and the GOSAT-2 script has no degradation correction (in 2019 B2 about 10% high,
+  B4 about 6% low); the −9999 invalid columns are not masked (large negative reflectance); saturated pixels are not handled (B2 / B3 about 25%
+  over cloud, with detector stripes); several frames are stacked with `np.vstack`, repeating the 200 overlapping lines; the file index check
+  uses the length of a file name `len(h5f)`; the crop drops one row and one column, and with no data in range returns 3 values while the caller
+  expects 4 (crash); the center time is that of the middle line of the crop (now the pixel nearest the center); the fallback format of the file
+  name time has an extra `d` (`'d%Y%m%d%H%M'`, unused); the HDF5 files are never closed; the GOSAT-2 menu does not tell forward from backward.
+  The GOSAT-2 F0, the dataset names and the time formats were correct
 
 ## Adding a satellite
 

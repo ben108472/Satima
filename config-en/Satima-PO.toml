@@ -102,6 +102,13 @@ cloud_white = 1.3
 # when fewer than 0.1% of the pixels are saturated in all three channels (e.g. scattered OLI eyewall pixels) nothing is filled or labeled
 tc_saturated = "white"
 
+[cai]
+# Brightness factor of the GOSAT-2 TANSO-CAI-2 true color: the corrected linear reflectance is multiplied by this value before the
+# three styles (General / CIRA / Worldview) are applied. Sunlit thick cloud at 0.46 km often exceeds 1 (about 40% of Dorian's eyewall),
+# and with 1.0 the eyewall of the General style is clipped to flat white; 0.9 = slightly darker (default), lower it further
+# (e.g. 0.85) if the cloud tops are still too bright, 1.0 = no adjustment. Single bands are not affected
+brightness = 0.9
+
 [eyetemp]
 # Infrared channels: print the highest brightness temperature within radius_deg (degrees) of the center point
 enable = true

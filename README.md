@@ -7,7 +7,7 @@ Satima-GEO (靜止衛星)、Satima-MW (微波)、Satima-PO (極軌成像儀) 的
 |---|---|---|---|
 | **GEO** 靜止衛星 | Himawari、GOES、GK-2A、MTG、MTSAT、COMS、GMS、Meteosat… | `sensors/geo/` (18 種格式) | [docs/GEO.md](docs/GEO.md) |
 | **MW** 微波輻射計 | AMSR2/3、GMI、SSMIS、SSM/I、ATMS、AMSU-A、MWRI (FY-3A\~H)、NASA PPS L1C… | `sensors/mw/` (13 種格式) | [docs/MW.md](docs/MW.md) |
-| **PO** 極軌成像儀 | VIIRS、MODIS、AVHRR、METimage、OLCI、SLSTR、SGLI、GLI、TRMM VIRS、FY-1 MVISR、FY-3 MERSI / VIRR、Landsat | `sensors/po/` (18 種格式) | [docs/PO.md](docs/PO.md) |
+| **PO** 極軌成像儀 | VIIRS、MODIS、AVHRR、METimage、OLCI、SLSTR、SGLI、GLI、TRMM VIRS、FY-1 MVISR、FY-3 MERSI / VIRR、Landsat、GOSAT / GOSAT-2 CAI | `sensors/po/` (19 種格式) | [docs/PO.md](docs/PO.md) |
 
 ## 執行
 
