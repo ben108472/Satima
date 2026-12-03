@@ -78,6 +78,27 @@ saturation = "max"
 # 裁切範圍內飽和像元超過此百分比時，印出提醒並建議改用不飽和的頻道；0 = 不提醒
 saturation_warning = 30.0
 
+[landsat]
+# Landsat 單波段 (反射率) 飽和像元的畫法 (真實色另以未飽和通道補值，不受影響；熱紅外不受影響)：
+#   "max"   = 畫成最亮 (白色，同 [sgli]) (預設)
+#   "value" = 保留飽和值 (官方值)：TM 的可見光在雲上大多飽和，會呈均勻的灰色 (例如 B1 為 0.31)
+#   "nan"   = 當成缺值 (畫成底色)
+saturation = "max"
+# ETM+ (Landsat 7) / OLI (Landsat 8/9) 真實色的全色銳化：地圖夠小 (15 m 網格在 2500 萬點以內，約 75 km 見方) 且輸出比 30 m 細時，
+# 以 B8 (15 m) 與其低通的比值銳化 30 m 的 R/G/B (同 MODIS 真實色的比值銳化)；false = 一律用 30 m
+pansharpen = true
+# 真實色 CLOUD 模式 (看颱風內核 / 眼牆的雲頂紋理)：太陽天頂角與 Rayleigh 校正後的反射率 0 ~ cloud_white 線性對應到黑 ~ 白。
+# 30 m 的厚雲迎光面常超過 1 (Noul 眼牆 P99.9 為 1.30)；眼牆仍太亮就調高，雲頂太灰就調低。
+# CLOUD-SWIR 模式 (厚雲改用 SWIR 灰階，見 docs/PO.md) 的雲也以此為全白 (厚雲中位數畫成 0.99)
+cloud_white = 1.3
+# 真實色三個通道都飽和處的畫法 (TM / ETM+ 的可見光在厚雲上全部飽和，沒有量到；USGS 沒有官方修正)：
+#   "white"  = 畫成最亮 (預設)
+#   "gray"   = 由飽和值往內漸升到 0.99 的灰色 (厚雲的典型值；平的、沒有紋理)
+#   "swir"   = 灰底 × SWIR2 (B7，雲上不飽和) 的明暗：雲頂細節是 B7 實測的，但亮度不是可見光
+# "gray" / "swir" 不是量測值，標題與檔名的模式會加上 -SATGRAY / -SATSWIR (例如 CLOUD-SATSWIR)；
+# 三個通道都飽和的比例未達 0.1% 時 (例如 OLI 眼牆的零星像元) 不填補、不加標記
+tc_saturated = "white"
+
 [eyetemp]
 # 紅外線頻道：印出中心點半徑 radius_deg (度) 內的最高亮溫
 enable = true

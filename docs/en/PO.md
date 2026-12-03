@@ -4,7 +4,7 @@
 > (`Satima.toml` + `Satima-PO.toml`), the interface language, the image modes (native / dpi) and the continuity rules for polar orbiters, see [README.en.md](../../README.en.md).
 > PO is the family that changed most of the three: the differences from the original Satima-PO are listed under "Differences from the original three programs" in the README.
 
-Single channels (reflectance, brightness temperature with colormaps, DNB) and true color from VIIRS, MODIS, AVHRR, METimage, OLCI, SLSTR, SGLI and FY-1C/1D MVISR.
+Single channels (reflectance, brightness temperature with colormaps, DNB) and true color from VIIRS, MODIS, AVHRR, METimage, OLCI, SLSTR, SGLI, FY-1C/1D MVISR, Landsat and others.
 The 8 scripts, originally independent of each other, were first integrated into Satima-PO and then merged into Satima; the calibration and algorithms of each format remain in its own script.
 FY-1C/1D MVISR (`MVISR-L1B`) was rewritten from `SatimaV3-FY1D-NSMC.py` and NOAA AVHRR in NSMC format (`AVHRR-NSMC`) from `SatimaV3-NOAA-NSMC_accnumpy.py`,
 both added in 2026/11 (see "FY-1C/1D MVISR" and "NOAA AVHRR/3 (NSMC format)").
@@ -57,6 +57,10 @@ Image title: Haikui
 | Eye temperature | `[eyetemp] enable / radius_deg / legacy_counts` | PO |
 | AVHRR navigation from the TLE | `[tle] station_l1b` (station 1b files), `[tle] gac` (GAC of NOAA-15 and later); both on by default, false = use the navigation in the file | PO |
 | HRPT reception error repair | `[hrpt] repair = true`: correction only while reading AVHRR-L0 (bits flipped back, realignment, time codes), no estimated values; off by default | PO |
+| Landsat saturated pixels | `[landsat] saturation`: `"max"` drawn brightest (default), `"value"` keeps the saturation value (the official value), `"nan"` treated as missing | PO |
+| Landsat pan sharpening | `[landsat] pansharpen`: ETM+ / OLI true color over small areas (output finer than 30 m) is ratio-sharpened with B8 (15 m) (default true) | PO |
+| White point of the Landsat true color CLOUD / CLOUD-SWIR modes | `[landsat] cloud_white`: corrected reflectance drawn as full white (default 1.3) | PO |
+| Landsat true color where all three channels are saturated | `[landsat] tc_saturated`: `"white"` drawn brightest (default), `"gray"` gray ramping to 0.99, `"swir"` the gray times the SWIR2 (B7) brightness pattern (cloud-top detail); the last two are not measurements and add `-SATGRAY` / `-SATSWIR` to the title and file name | PO |
 | SGLI saturated pixels | `[sgli] saturation`: `"max"` drawn brightest (default), `"value"` keeps the saturation value (the official value), `"nan"` treated as missing, `"lowgain"` replaces VN07 / VN10 with the low-gain VN08 / VN11 of the same wavelength; `saturation_warning`: reminder when more than this percentage of the crop is saturated | PO |
 | Colormap menu | `[colormap] ir / wv`; items can be added, removed or reordered | PO |
 | Per-format settings | `[readers.<format>.<section>]`, e.g. `[readers.MODIS-L1B.general] data_dir = "D:/modis"` | any |
@@ -106,6 +110,7 @@ Every sample of the swath carries its own latitude / longitude. The two image mo
 | AVHRR-L0 | TIROS-N~NOAA-19 AVHRR/1, /2, /3 | HRPT raw frames (Level 0) recorded by a receiving station: `.raw`, `.raw.xz` etc., Chiba University `.l0.bz2` / `.gi.bz2`, also inside a `.tar`; **detected by content**; navigation needs TLEs | as AVHRR-L1B |
 | GLI-L1B | ADEOS-II GLI | JAXA HDF4: 1 km `A2GL1*_PV1B*` (VNIR), `_PS1B*` (SWIR), `_PM1B*` (MTIR) and 250 m `A2GL2*_P01B*`; consecutive scenes are joined automatically | 1 km: 9 visible, 6 SWIR, brightness temperature ch30–36, true color (13/8/5); 250 m: ch20–23, 28, 29, true color (22/21/20) |
 | VIRS-L1B | TRMM VIRS | NASA PPS: `1B.TRMM.VIRS.*.V07A.HDF5`, `.V08A.nc` and the older `1B01.*.7.HDF` (HDF4) | CH1, CH2 reflectance, CH3–CH5 brightness temperature |
+| LANDSAT-L1 | Landsat 1–9 MSS / TM / ETM+ / OLI-TIRS | USGS L1 GeoTIFF (Collection 1 / 2): `L???_L1*_MTL.txt` + one `_B<n>.TIF` per band (data directory or one subfolder below; EarthExplorer `.tar` and old C1 `.tar.gz` need not be extracted); adjacent scenes of one pass are joined automatically | reflectance / brightness temperature of each band (menu number = band number), true color (RGB / CORR / WV / CLOUD / CLOUD-SWIR; TM, ETM+, OLI; 15 m pan sharpening for ETM+ / OLI over small areas) |
 | MODIS-L0 | Aqua, Terra MODIS | Level 0 packets (PDS): LAADS `MYD00F` / `MOD00F.*.001.PDS(.bz2/.xz)`, direct-broadcast `P1540064*` / `P0420064*.PDS`; **detected by content**; navigation needs TLEs; calibration LUTs via `tools/fetch_modis_luts.py` (`[modis] lut` picks C6.1 / C7 / OC) | thermal IR (day and night), reflective B1–B19, B26 and true color (day) |
 
 SGLI VN / SW / PI reflectances follow the official definition rt = πL·d²/F0 (Sun–Earth distance corrected, **not divided by cos(solar zenith angle)**;
@@ -626,6 +631,129 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
   was fitted as T = A + B·T*(λ) (CH3 0.003 K, CH4 / CH5 0.0002 K); the reflectance uses π / E0 factors (about 1e-5 from V07A).
   The Cimaron eye temperature is 24.52 °C in both formats; the navigation differs by about 0.4 km (V07 updated the navigation).
 
+### Landsat (LANDSAT-L1)
+
+* Validated with Typhoon Zeb from Landsat-5 TM on 1998/10/13 (path 112, rows 049 / 050, 01:31Z) and Typhoon Noul from Landsat-8 OLI/TIRS
+  on 2015/05/10 (path 115, rows 048 / 049, 02:09Z), plus Jelawat from Landsat-7 ETM+ on 2000/08/10 (117/040, 02:10Z), Nora from Landsat-1 MSS
+  on 1973/10/08 (125/047, 01:49Z) and Kit from Landsat-4 MSS on 1985/08/07 (111/039–040, 01:06Z, a clear eye); samples in
+  `D:\github\Satima\data\landsat` (Collection 1 from the Google Cloud public dataset `gcp-public-data-landsat`, no login; the USGS Collection 2
+  needs a USGS account and is downloaded from EarthExplorer). The ETM+ / MSS cases were found by querying the USGS STAC day by day along IBTrACS
+  tracks for scenes containing the storm center (only 6 scenes for ETM+ with a working SLC, 1999–2003; 37 for MSS, 1972–1992). There is no Landsat 9
+  sample (C2 only, login required); its MTL is the same as Landsat 8, so it should read as is.
+* Files: one set per scene, `<product ID>_MTL.txt` + one `_B<n>.TIF` per band, in the data directory or one subfolder below it; EarthExplorer
+  `.tar` bundles (C2) and old C1 `.tar.gz` / `.tgz` bundles need not be extracted (self-made tar / tar.gz files give pixel-identical output). A `.tar.gz`
+  is decompressed from the start for every band read: one Noul scene (worst case, MTL stored last) takes 60 s for pan-sharpened true color vs 48 s
+  extracted, so extract bundles you use often. When a scene exists as both C1 and C2 the newer product is used.
+* C1 vs C2: the same file layout, and for the same scene the calibration coefficients, projection, corners and time are identical (LT05 112/049
+  compared); the differences are the MTL group names (C2 adds a `LEVEL1_` prefix; the reader only looks at key names), the quality bands
+  (C1 `BQA`, C2 `QA_PIXEL` / `QA_RADSAT`), the per-pixel angle bands in C2, and the C2 re-registration to the Sentinel-2 reference. Both
+  GeoTIFFs are tagged as pixel centers and give the same grid.
+* Calibration: reflectance = REFLECTANCE_MULT × Q + REFLECTANCE_ADD (TOA, Sun–Earth distance included, not divided by cos); brightness temperature
+  = K2 / ln(K1 / L + 1). Q = 0 is fill and Q = QUANTIZE_CAL_MAX is saturation (the fraction of 65535 in OLI matches the BQA saturation flags).
+* Saturation: TM was designed for land and saturates almost everywhere over cloud (reflectance B1 0.31, B2 0.65, B3 0.55, B4 0.67, B5 0.45, B7 0.63);
+  in Zeb's 112/049 scene B1 is 100%, B2 96%, B3 99% and B4 93% saturated, and only B5 (0.3%), B7 and B6 show cloud texture. Single bands follow
+  `[landsat] saturation` (drawn brightest by default); true color fills from the largest unsaturated channel and is white where all three saturate.
+  The TM B6 floor (Q = 1) is about −70 °C; the fraction of pixels at the floor is printed (0.02% for Zeb). OLI reaches reflectance 1.21 and rarely saturates.
+* ETM+: the visible / NIR gains are scheduled by region (`GAIN_BAND_n` in the MTL). Jelawat's B1–B3 are high gain (saturation reflectance 0.30–0.34)
+  and 99% saturated over cloud, so true color is almost white (only low cloud remains); the low-gain B4 (0.73) and B8 (0.60) are still 74% and 92%
+  saturated, so use B5, B7 or B6 for clouds. Thermal: menu 6 = low gain B6L (Q = 2 to 255 is −134 to 74 °C; Q = 1 is zero radiance and treated as
+  missing), 62 = high gain B6H (−33 to 49 °C); 89% of Jelawat's B6H is at the −33.1 °C floor and a hint to use 6 is printed. Both give an eye
+  temperature of 11.6 °C. The pan band is 15741 × 14161 = 2n − 1 of the 30 m grid with coinciding (0, 0) centers, so pan sharpening works.
+* MSS: only green, red and two NIR bands (B4–B7 on Landsat 1–3, B1–B4 on Landsat 4/5; menu number = band number), no true color. The detectors
+  (6 lines per scan) have different gains, so after calibration a saturated raw value is not necessarily Q = 255 and it drifts by a few Q along
+  track: Kit's B3 saturates at both 241 and 255 (the same detector becomes 240 late in the scene), Nora's B7 sits at 211–212 (no 255 at all,
+  203–210 in the south), B6 at 208 and B4 at 239. Looking only at Q = 255, "drawn brightest" turns into black-and-white stripes along the scan lines,
+  so for MSS everything within 8 Q of the lowest saturation spike in the scene histogram (> 0.2% and > 4× the mean of the previous 6 values) counts
+  as saturated (what gets included besides is bright cloud only a few % darker), and the threshold is printed. TM and ETM+ histograms have no such
+  spikes (they saturate at 255) and are unaffected (Zeb, Jelawat and Noul outputs are pixel-identical to before).
+  Kit's rows 039 and 040 are in UTM zones 53 and 52 (converted point by point); in the overlap the two scenes differ by about 360 m along track
+  (6 pixels of 60 m; L1GS uses predicted ephemeris and each scene is navigated separately), whereas adjacent TM and OLI scenes are identical there.
+* Navigation: the UTM grid is converted to latitude / longitude with pyproj; the four corners agree with the MTL corner coordinates within 0.7 m
+  (the MTL has 5 decimals; TM, ETM+, OLI and MSS alike). Fully cloudy scenes (L1GS / L1GT) have no ground control and only systematic navigation.
+* Joining and sampling: adjacent scenes of one pass form one segment (one listing row). Points are taken on the first scene's UTM grid at a spacing
+  of about "long side of the map / [image] max_size" (at most the native resolution; coarser if the grid would exceed 25 million points), each scene
+  is sampled by nearest neighbour, and the earlier scene is used where scenes overlap; scenes in another UTM zone are converted point by point.
+  Zeb's eye lies right on the row 049 / 050 boundary and the join shows no seam. Only scenes intersecting the map are read.
+* Time: each scene's SCENE_CENTER_TIME, shifted by the latitude difference (about 16.5 s per degree); the Zeb eye time 01:31:22 agrees from both scenes.
+* True color: TM / ETM+ R = 3, G = 2, B = 1; OLI R = 4, G = 3, B = 2. In RGB mode OLI clouds look slightly pink: over cold cloud tops green/red = 0.980
+  and green/blue = 0.955, matching 0.987 and 0.947 from the ozone transmittance (ozone above high cloud tops absorbs green); CORR / WV are neutral
+  gray after correction. The solar zenith angle is computed per point with the NOAA simplified formula, within 0.01° (L7), 0.05° (L8), 0.08° (L4),
+  0.28° (L5) and 0.31° (L1) of the MTL scene center.
+* True color CLOUD mode (for typhoon inner cores / eyewalls): corrected like CORR, then reflectance 0 to `[landsat] cloud_white` (default 1.3)
+  mapped linearly from black to white. CIRA (CORR) is a logarithmic stretch that squeezes thick cloud of 0.8–1.2 into 0.78–0.87 (a flat light
+  gray); Worldview is already 0.93 at 0.8 and white above 1.1; RGB clips at 1. Sun-facing thick cloud at 30 m often exceeds 1 after dividing by cos:
+  green P99.9 is 1.30 at 5–12 km and 1.31 at 12–21 km from the Noul eye (1 km imagery averages this out). Pure-white fraction around the Noul eye
+  (radius 0.2°): RGB 20%, WV 36%, CORR 0% but with brightness only between 185 and 208, CLOUD 0% with a median of 184 and P10 of 122.
+* There is no official correction for TM / ETM+ saturation: USGS only flags it (C1 BQA bits 2–3 give the number of saturated bands, C2 QA_RADSAT
+  flags each band) and recommends masking; pixels next to DN 255 may also be affected. Zeb's CDO is Q = 255 in B1–B3 (not measured), so it is white
+  in every mode (the CLOUD mode is still 97–98% pure white for Zeb and Jelawat; only low cloud in the eye has texture). Estimating from unsaturated
+  bands is not reliable either: over thick cloud in Noul (OLI, unsaturated) green correlates only 0.19 with SWIR B6 (1.61 µm, like TM B5; ratio
+  varies by 47%) and 0.75 in texture; NIR B5 (0.86 µm) correlates 0.97, but the TM NIR B4 is 93% saturated over Zeb's CDO. Use B5, B7 or B6 single
+  bands for TM / ETM+ cloud-top texture.
+* Partly saturated pixels: the saturated channels are filled in the corrected (Rayleigh / ozone) space with the largest unsaturated channel, then
+  converted back to TOA, so they come out neutral after correction. Filling directly in TOA left blue too low after correction (blue has the largest
+  Rayleigh path reflectance): Zeb cloud with only B1 saturated had B/G = 0.935 (olive eyewall shadows), against 1.05–1.17 for unsaturated cloud in the
+  same area and 1.00–1.05 for mid-brightness cloud in Noul (OLI); now 1.000. The RGB mode TOA therefore keeps the Rayleigh blue.
+* Where all three channels are saturated (`[landsat] tc_saturated`): `"white"` drawn brightest (default); `"gray"` gray ramping inward from the
+  saturation value to 0.99 (the median of the simulated TM saturation area in Noul); `"swir"` the gray adjusted by SWIR2 relative to its 30 km mean
+  within the saturated area, taking the cloud-top light and shade from B7 (2.2 µm, 30 m, unsaturated over cloud). The last two are not measurements
+  and add `-SATGRAY` / `-SATSWIR` to the title and file name; the brightness never drops below the saturation value. Nothing is filled or labeled when
+  fewer than 0.1% of the pixels are saturated in all three channels (0.012% in the Noul OLI eyewall). Validation on Noul with simulated TM
+  saturation (95% of the area; fit on the west half, verify on the east half):
+  - Regression gives a tiny gain (SWIR2 texture γ = 0.06): the correlation is only about 0.5, so regression flattens the texture and the image
+    is almost a flat gray.
+  - `"swir"` therefore matches the standard deviation (texture as strong as in visible light): where SWIR2 is brighter than its mean the gray is
+    multiplied by (ratio)^0.48. Correlation 0.41, texture correlation below 330 m 0.48, error 0.048 (0.045 for `"gray"`). The per-pixel error is
+    larger than the gray, but the cloud-top detail is visible.
+  - Where SWIR2 is darker than its mean only the part above the saturation value is scaled, with 0.75 times the slope (the darker, the closer to
+    the saturation value, but the texture stays). Multiple scattering fills visible shadows, so they are shallower than in SWIR2 (SWIR2 shadows
+    reach 0.4 times the mean); with (ratio)^0.48 on both sides the dark parts were pushed down to the saturation value as flat gray patches
+    (2.7% of the Zeb eye area), and the Noul SWIR2-dark pixels (ratio < 0.74) had a median of 0.80 against 0.86 measured. Now 0.5% in Zeb,
+    0.864 in Noul, error in the dark parts 0.088 → 0.056.
+  - SWIR2 light and shade above 30 km mostly reflects ice particle size (large crystals absorb more), not illumination: with the median of the
+    whole area as reference the Noul correlation is 0.33 and large parts of Zeb's outer eyewall slope (large crystals) fall below the saturation
+    value. Keeping only texture below 9 km leaves a dark ring outside the eyewall.
+  - SWIR1 (B5) makes the eyewall too bright (correlation 0.15); thermal (B6) texture does not match (0.20–0.40, and TM quantization is coarse).
+  - Within 30 km SWIR2 also varies with phase and particle size: Zeb's inner eyewall on the west side (B6 −30 to −5 °C, facing the morning sun,
+    so in reality very bright) has SWIR2 of only 0.17–0.19, darker than the ice cloud top outside (−55 °C, 0.24) and the low water cloud in the
+    eye (above +10 °C, 0.26–0.34), so it is drawn as a darker smooth gray band. Removing the SWIR2 dependence on B6 brightness temperature made
+    things worse (Noul correlation 0.41 → 0.30), and SWIR1 / SWIR2 combinations did not help either; no fix for now.
+  - Unsaturated areas such as the shaded side of the eyewall are measurements; their smooth gray is real (the same in `"white"`).
+* True color CLOUD-SWIR mode (mode 5; for typhoons whose visible bands saturate in TM / ETM+): thick cloud is drawn from SWIR in gray
+  (linear 0 to `cloud_white`) instead of visible light, while sea, thin cloud and cloud shadow keep the RGB mode, so the cloud is gray-white and the
+  sea blue. The cloud brightness is not a visible measurement, but there are no hard saturation edges or false gray bands.
+  - Thick-cloud weight = SWIR1 / cos ramping over 0.06–0.20 × the maximum corrected visible reflectance ramping over 0.4·hi to hi
+    (hi = min(corrected visible saturation value, 0.7); pixels saturated in all three channels or in SWIR1 count as very bright). With visible light
+    alone the thin cloud on the eye floor counts as thick and gets mixed with gray, and the sea is no longer blue; the thresholds follow the
+    saturation value because ETM+ high gain saturates at only about 0.40 (fixed 0.3–0.7 thresholds gave Jelawat hard edges at the saturation boundary).
+  - Phase: TM B5 (SWIR1) is about 0.28 for ice cloud and hardly changes below −16 °C; water cloud is 0.41–0.55, and TM B5 saturates at 0.45,
+    so B5 alone made the warm cloud in the eye pure white. B7 (SWIR2) is 0.24 for ice, drops to 0.17–0.20 at −30 to −5 °C, and is 0.26–0.40 for
+    water (not saturated in TM). The mode therefore switches smoothly on the thermal brightness temperature (TM B6, ETM+ B6 low gain, OLI B10)
+    between −10 and 2 °C: SWIR1 when cold, SWIR2 when warm. Each is divided by its median over thick cloud (ice: below −20 °C and unsaturated;
+    water: above 2 °C; with fewer than 2000 pixels 0.28 for ice and ice × 1.12 for water), multiplied by 0.99, and above 1.0 approaches
+    `cloud_white` through tanh. Where SWIR1 is saturated SWIR2 is used. OLI without TIRS uses SWIR1 throughout (warm cloud too bright).
+  - Sea: the RGB mode TOA (0–1) is lifted where the luminance l < 0.35 by f(l) = l + l·(0.35 − l)²/0.35², and the saturation is multiplied by 1.8
+    where l < 0.12, easing back to 1 at 0.35. The lift is monotonic (any factor below 3), so cloud edges are never darker than the sea (an earlier
+    non-monotonic version left a dark rim around clouds).
+  - The title and file name say `CLOUD-SWIR` without `-SAT…`; `[landsat] tc_saturated` does not affect this mode. Pixels without SWIR are
+    not drawn (TM band edges differ by several km; falling back to RGB left a white strip of saturated cloud along the scene edge).
+  - Limitation: ice-cloud SWIR also depends on crystal size, so with one median for the whole area the large-scale light and shade is not all
+    illumination. A −65 °C cold cloud top in Jelawat (with concentric gravity-wave ripples) has B5/cos of only 0.23 against 0.37 for the
+    surrounding −43 °C cloud (median 0.277), so the former is drawn gray (about 0.8) and the latter almost white; the visible bands are
+    saturated everywhere there, so neither can be checked. The medians and the share of thick cloud at ≥ 95% white are printed
+    (Zeb eye 3.0%, Jelawat 1° 9.9%, Noul 1° 1.0%).
+* Pan sharpening (ETM+, OLI; `[landsat] pansharpen`, on by default): when the map is small enough for a 15 m grid within 25 million points
+  (about 75 km square) and the output is finer than 30 m, points are taken on the B8 grid. In USGS products the pan (0, 0) and 30 m (0, 0) pixel
+  centers coincide (pan 15201 × 15501 = 2n − 1 of the 30 m 7601 × 7751), so R/G/B are filled for saturation, upsampled bilinearly to 15 m (even points
+  = 30 m pixel centers) and multiplied by B8 / low-passed B8 (B8 reduced to 30 m with [¼, ½, ¼] weights = the mean over a 30 m pixel, then upsampled
+  the same way); the ratio is limited to 0–1.5 (as in MODIS true color) and is not applied where B8 is fill or saturated.
+  Noul eye (radius 0.2°, 2951 × 2837 points, 48 s): at broken-cloud edges inside the eye the high-frequency (Laplacian) standard deviation goes from
+  0.0028 (bilinear) to 0.0058 (sharpened; B8 itself 0.0054), correlating 0.78 with the B8 high frequencies; the ratio P1–P99 is 0.92–1.07 (never at the
+  limit); reducing the result back to 30 m differs from the original by a median 0.002%. The row 048 / 049 boundary joins as well. The pan band differs
+  from R/G/B (OLI 0.50–0.68 µm has no blue; ETM+ 0.52–0.90 µm includes NIR), but the ratio only carries local texture, so cloud and sea are unaffected
+  and vegetation edges on land may show slight halos.
+* Eye temperature: Zeb (TM B6) 27.9 °C, Noul (TIRS B10) 22.3 °C.
+
 ## True color correction check
 
 | | Solar zenith angle correction | Rayleigh (CREFL) | O3 | H2O | Terrain height | Sharpening | Enhancement |
@@ -636,6 +764,7 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
 | OLCI | ✔ | ✔ (including sea-level pressure) | ECMWF | — | ✔ altitude | unsharp mask | CIRA (white-point normalization) / WorldView |
 | SGLI | ✔ | ✔ (τR from the JAXA ATBD) | climatology 300 DU (JAXA Koz) | — | — sea level | — (all 250 m) | CIRA / WorldView |
 | MVISR | ✔ | ✔ (τR estimated from the band limits) | climatology 0.319 cm-atm | — | — sea level | — | CIRA / WorldView; plus inter-channel gains from thick ice cloud |
+| Landsat | ✔ | ✔ (τR at the center wavelength; sensor zenith taken as 0) | climatology 0.319 cm-atm (MODIS CREFL coefficients) | — | — sea level | — | CIRA / WorldView |
 
 SGLI true color uses JAXA's L1B RGB combination R = VN08, G = VN05, B = VN03. VN08 / VN05 saturate over bright cloud (at about 0.49 / 0.67); saturated pixels are filled in from
 VN11 (868.5 nm, low gain) to keep clouds from turning cyan; this fill is Satima's own processing, not an official JAXA method.

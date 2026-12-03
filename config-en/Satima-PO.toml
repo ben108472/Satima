@@ -78,6 +78,30 @@ saturation = "max"
 # When more than this percentage of the cropped pixels is saturated, print a reminder suggesting an unsaturated channel; 0 = no reminder
 saturation_warning = 30.0
 
+[landsat]
+# How saturated pixels are drawn in Landsat single-band (reflectance) images (true color fills them from the unsaturated channels and is not affected; thermal bands are not affected):
+#   "max"   = drawn brightest (white, as in [sgli]) (default)
+#   "value" = keep the saturation value (the official value): the TM visible bands are mostly saturated over cloud and become a flat gray (e.g. 0.31 for B1)
+#   "nan"   = treated as missing (drawn in the background color)
+saturation = "max"
+# Pan sharpening of ETM+ (Landsat 7) / OLI (Landsat 8/9) true color: when the map is small enough (a 15 m grid within 25 million points, about 75 km square)
+# and the output is finer than 30 m, the 30 m R/G/B are sharpened by the ratio of B8 (15 m) to its low-pass (as in the MODIS true color ratio sharpening); false = always 30 m
+pansharpen = true
+# True color CLOUD mode (cloud-top texture of a typhoon inner core / eyewall): reflectance after solar-zenith and Rayleigh correction,
+# 0 to cloud_white mapped linearly from black to white. Sun-facing thick cloud at 30 m often exceeds 1 (P99.9 of 1.30 in the Noul eyewall);
+# raise it if the eyewall is still too bright, lower it if the cloud tops look too gray.
+# The CLOUD-SWIR mode (thick cloud drawn from SWIR in gray, see docs/en/PO.md) uses the same white point (the thick-cloud median is drawn as 0.99)
+cloud_white = 1.3
+# How true color draws pixels where all three channels are saturated (TM / ETM+ visible bands saturate over all thick cloud and measure nothing;
+# USGS has no official correction):
+#   "white"  = drawn brightest (default)
+#   "gray"   = gray ramping inward from the saturation value to 0.99 (typical thick cloud; flat, no texture)
+#   "swir"   = the gray times the brightness pattern of SWIR2 (B7, unsaturated over cloud): the cloud-top detail is measured by B7,
+#              but the brightness is not visible light
+# "gray" / "swir" are not measurements; the mode in the title and file name gets -SATGRAY / -SATSWIR (e.g. CLOUD-SATSWIR);
+# when fewer than 0.1% of the pixels are saturated in all three channels (e.g. scattered OLI eyewall pixels) nothing is filled or labeled
+tc_saturated = "white"
+
 [eyetemp]
 # Infrared channels: print the highest brightness temperature within radius_deg (degrees) of the center point
 enable = true

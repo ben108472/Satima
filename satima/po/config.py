@@ -42,6 +42,12 @@ DEFAULTS = {
         'saturation': 'max',                 # SGLI 單頻道 (VN / SW / PI) 飽和像元的畫法："max" / "value" / "nan" / "lowgain"
         'saturation_warning': 30.0,          # 裁切範圍內飽和像元超過此百分比時建議改用不飽和的頻道；0 = 不提醒
     },
+    'landsat': {
+        'saturation': 'max',                 # Landsat 單波段飽和像元的畫法："max" / "value" / "nan"
+        'pansharpen': True,                  # ETM+ / OLI 真實色在小範圍 (輸出比 30 m 細) 時以 B8 (15 m) 全色銳化
+        'cloud_white': 1.3,                  # 真實色 CLOUD 模式畫成全白的反射率 (太陽天頂角與 Rayleigh 校正後)
+        'tc_saturated': 'white',             # 真實色三個通道都飽和處："white" / "gray" / "swir" (後兩者非量測值)
+    },
     'eyetemp': {
         'enable': True,                      # 紅外線頻道：印出中心點附近的最高亮溫
         'radius_deg': 0.5,
@@ -69,6 +75,8 @@ DEFAULTS = {
 }
 
 SGLI_SATURATION = ('max', 'value', 'nan', 'lowgain')     # [sgli] saturation 可用的值
+LANDSAT_SATURATION = ('max', 'value', 'nan')            # [landsat] saturation 可用的值
+LANDSAT_TC_SATURATED = ('white', 'gray', 'swir')        # [landsat] tc_saturated 可用的值
 
 # Satima-PO 舊設定檔的鍵 -> 整合版的寫法
 _MOVED = (('output', 'facecolor', '[image] background'), ('output', 'ask_title', '[title] ask'),
@@ -117,6 +125,18 @@ def validate(cfg):
     if not (_is_num(g.saturation_warning) and 0 <= g.saturation_warning <= 100):
         fail('[sgli] saturation_warning 須為 0～100 的百分比 (目前為 %r)',
              '[sgli] saturation_warning must be a percentage from 0 to 100 (got %r)', g.saturation_warning)
+    if str(cfg.landsat.saturation).strip().lower() not in LANDSAT_SATURATION:
+        fail('[landsat] saturation 須為 %s 之一 (目前為 %r)', '[landsat] saturation must be one of %s (got %r)',
+             ' / '.join('"%s"' % k for k in LANDSAT_SATURATION), cfg.landsat.saturation)
+    if not (_is_num(cfg.landsat.cloud_white) and 0.5 <= cfg.landsat.cloud_white <= 3.0):
+        fail('[landsat] cloud_white 須為 0.5～3.0 的反射率 (目前為 %r)',
+             '[landsat] cloud_white must be a reflectance from 0.5 to 3.0 (got %r)', cfg.landsat.cloud_white)
+    if str(cfg.landsat.tc_saturated).strip().lower() not in LANDSAT_TC_SATURATED:
+        fail('[landsat] tc_saturated 須為 %s 之一 (目前為 %r)', '[landsat] tc_saturated must be one of %s (got %r)',
+             ' / '.join('"%s"' % k for k in LANDSAT_TC_SATURATED), cfg.landsat.tc_saturated)
+    if not isinstance(cfg.landsat.pansharpen, bool):
+        fail('[landsat] pansharpen 須為 true 或 false (目前為 %r)', '[landsat] pansharpen must be true or false (got %r)',
+             cfg.landsat.pansharpen)
     e = cfg.eyetemp
     if not (_is_num(e.radius_deg) and e.radius_deg > 0):
         fail('[eyetemp] radius_deg 須為正數 (目前為 %r)', '[eyetemp] radius_deg must be a positive number (got %r)',

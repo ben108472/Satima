@@ -99,6 +99,15 @@ def crefl_core(refl, mus, muv, phi, taur, t_o3=1.0, t_h2o=1.0):
     return corr / (1. + corr * csalbr(taur))
 
 
+def crefl_inverse(corr, mus, muv, phi, taur, t_o3=1.0, t_h2o=1.0):
+    """crefl_core 的反函數：校正後反射率 -> 太陽天頂角校正後的 TOA 反射率 (參數同 crefl_core)。"""
+    rhoray, trdown, trup = chand(phi, muv, mus, taur)
+    t_up = ((2. / 3. + muv) + (2. / 3. - muv) * trup) / (4. / 3. + taur)
+    t_down = ((2. / 3. + mus) + (2. / 3. - mus) * trdown) / (4. / 3. + taur)
+    c = corr / (1. - corr * csalbr(taur))
+    return (c * t_up * t_down * t_h2o + rhoray) * t_o3
+
+
 def sunz_corr(sza, limit=88., max_sza=95.):
     """太陽天頂角校正係數 1/cos(θs)；limit 以上逐漸減弱，max_sza 以上為 0 (同 satpy sunzen_corr_cos)。
     sza 為 NaN 的像元回傳 0。"""
