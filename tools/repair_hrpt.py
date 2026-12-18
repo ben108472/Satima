@@ -12,6 +12,7 @@
   4. 單一像元尖點、1~2 像元凸點 (位元修復處理不了的 3 個以上位元錯誤、重新對齊的殘留) 改用鄰近值；
      同組頻道也同向離群的視為真實的細小特徵 (例如白天可見光的小積雲)，不處理。
   尖點與凸點異常多時 (> 0.5%) 印出警告：通常不是接收錯誤 (例如 2003 年 NOAA-14 的掃描錯位約 3.6%，一般過境 < 0.1%)。
+  2003 年 NOAA-14 的 MIRP 頁錯位 (星上的損壞) 這裡處理不了，先用 tools/fix_mirp_hrpt.py 還原。
   5. 有 --gac 時 (CLASS 的 KLM GAC，NOAA-15 以後)：GAC 是星上每 3 條掃描取 1 條、每 5 像元前 4 個的平均，
      與 HRPT 可逐位元對應 (時間差、像元起點、取整方式自動比對)：
        - 以 GAC 當時間錨點修正掃描序位；
@@ -684,7 +685,8 @@ def main():
     # 位元翻回多不代表有問題 (2013-11-07 NOAA-15 約 10% 的群組有錯，翻回的以 GAC 驗證絕大多數正確)。
     spike_share = (sp.sum() + nbump) / max(1, np.count_nonzero(received) * NPIX * 5)
     if spike_share > 0.005:
-        log('警告：尖點與凸點異常多 (%.2f%%)。通常不是接收錯誤 (例如儀器本身的掃描錯位)，修復可能不恰當；請檢查結果' %
+        log('警告：尖點與凸點異常多 (%.2f%%)。通常不是接收錯誤 (例如儀器本身的掃描錯位；2003 年的 NOAA-14 先用 '
+            'tools/fix_mirp_hrpt.py)，修復可能不恰當；請檢查結果' %
             (100 * spike_share))
     if a.diag:
         np.savez_compressed(path + '.repair.npz', prov=prov, scan_min=smin, base=timing.base, doy=timing.doy, year=year or 0,

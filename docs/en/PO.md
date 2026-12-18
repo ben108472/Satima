@@ -466,7 +466,7 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
     low-elevation NOAA-15 pass with many errors (about 10% of the GAC groups wrong) 55\~85% are restored and 0.01\~0.07% are changed
     wrongly. The clock offsets found automatically (NOAA-19 −50, NOAA-18 −225, NOAA-15 −3 ms) agree with the coastline and GAC results above.
   - A warning is printed when there are unusually many spikes and bumps (> 0.5%): usually not reception errors (e.g. the scan slips of
-    NOAA-14 on 2003/02/04, about 3.6%; ordinary passes < 0.1%), and the repair may not be appropriate.
+    NOAA-14 on 2003/02/04, about 3.6%; ordinary passes < 0.1%; run `tools/fix_mirp_hrpt.py` first for NOAA-14), and the repair may not be appropriate.
 * Calibration:
   - IR always from the PRT blackbody temperature and the blackbody and space counts (as above). PRT coefficients: KLM Appendix D from
     NOAA-15 on; pygac values for older satellites (the same as AAPP's avhcal.txt), verified on CLASS 1b (NOAA-9/10/11/14): the blackbody
@@ -490,11 +490,33 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
     of the ID word (1 = 3A); lines that disagree or are undecided are interpolated from their neighbours, then an 11-line median is taken.
 * Comparison with AAPP 8.15 (source in `D:\github\L0\AAPP_8.15.tgz`): the geodetic nadir, scan step, address table, repeated frames,
   3A/3B and STAR coefficients above come from AAPP. AAPP does not handle the displaced and repeated segments caused by AVHRR scan-motor
-  jitter (next item), and it times every scan line from the first one with the nominal 1/6 s.
-* **Damage in the data itself** (2026/11 samples): in the 2003/02/04 passes about 22% of the NOAA-14 pixels and 2\~4% of NOAA-15/16 are
+  jitter (next two items), and it times every scan line from the first one with the nominal 1/6 s.
+* **Damage in the data itself** (2026/11 samples): in the 2003/02/04 passes about 2\~4% of the NOAA-15/16 pixels are
   displaced or repeated segments (identical runs of values appear in neighbouring frames at drifting positions, giving stair-like stripes);
   NOAA-17 and the 2013 files < 0.5% (NOAA-15 in 2013 about 3%). The pattern fits the MIRP re-sending old scan lines when the AVHRR scan
   motor jitters, not a decoding problem; it is drawn as is for now and can raise the reported eye temperature.
+  NOAA-14 in 2003 is damaged far worse, but with a fixed structure that a tool can undo (next item).
+* **NOAA-14 MIRP page slips** (2003; 2026/12 samples):
+  - What is seen: on 2003/09/09 about half of every scan line is scrambled at 23:03Z (typhoon Maemi) and about 40% at 10:32Z, and about
+    20% in the four 2003/02/04 passes. Sync words, time codes and telemetry are intact, and NOAA-15/16/17 from the same station on the
+    same day are clean, so the damage is on board; `[hrpt] repair` and `repair_hrpt.py` cannot fix it.
+  - Structure: judging from the damage, the image (10240 words) is split into 4096-word pages (page 0 = pixels 0\~818, page 1 =
+    pixels 819\~1637, page 2 = the rest). A page may contain a "scrambled band" (the five channels out of order but still with a 5-word
+    period). When the band starts at the top of the page, it is followed by this line's own data for that page, delayed by the band
+    width (about 850 words = 170 pixels in page 1 at 23:03Z), so the image is displaced and the channels are rotated, and the end of
+    the page is lost. When the band starts inside the page, it is followed by an exact copy of the start of the next scan line (page 0
+    at 23:03Z), which has overwritten this line's data.
+  - Repair into a new file: `python tools/fix_mirp_hrpt.py <raw frames> [...] -o <folder>`, with the same input and output rules as
+    `repair_hrpt.py` (`--check` only reports). Delayed data are moved back into place; the bands and the lost and overwritten parts
+    become missing (no interpolation); passes without this damage are not written. At 23:03Z 32% of the image words are moved back
+    and 27% become missing (pixels 440\~818 and the last ~170 pixels of page 1); at 10:32Z 36% are moved back and 4% become missing.
+    About 20 s per pass. The repaired file can still be read with `[hrpt] repair` for reception errors (400 lines at 23:03Z: 0.02% of
+    the CH4 values changed, only 1 missing value filled); `repair_hrpt.py` on the result has not been checked.
+  - Validation: after page 1 at 23:03Z is moved back, the coastline of the central Philippines matches (shift measured from the coastline
+    169 pixels, model 170), and the eye of Maemi moves from 128.9°E to 127.2°E (23.5°N); after page 0 at 10:32Z is moved back, the
+    edge of the (colder) land at night follows the coastline; the first pixel of each displaced run starts with the channel of the
+    page's first word (CH2 in page 1, CH1 in page 0). Position uncertainty about ±1 pixel. Nine clean passes (NOAA-15/16/17 in 2003,
+    NOAA-15/18/19 in 2013 and others) are all judged undamaged.
 
 ### Aqua / Terra MODIS Level 0 (MODIS-L0)
 
