@@ -48,6 +48,9 @@ DEFAULTS = {
         'cloud_white': 1.3,                  # 真實色 CLOUD 模式畫成全白的反射率 (太陽天頂角與 Rayleigh 校正後)
         'tc_saturated': 'white',             # 真實色三個通道都飽和處："white" / "gray" / "swir" (後兩者非量測值)
     },
+    'slstr': {
+        's8_cold': 's9',                     # SLSTR S8 冷端無訊號 (約 −70 °C 以下) 的像元："s9" 以 S9 推估 / "floor" / "nan"
+    },
     'cai': {
         'brightness': 0.9,                   # GOSAT-2 CAI-2 真實色的亮度係數 (乘在校正後的線性反射率上；1 = 不調整)
     },
@@ -80,6 +83,7 @@ DEFAULTS = {
 SGLI_SATURATION = ('max', 'value', 'nan', 'lowgain')     # [sgli] saturation 可用的值
 LANDSAT_SATURATION = ('max', 'value', 'nan')            # [landsat] saturation 可用的值
 LANDSAT_TC_SATURATED = ('white', 'gray', 'swir')        # [landsat] tc_saturated 可用的值
+SLSTR_S8_COLD = ('s9', 'floor', 'nan')                  # [slstr] s8_cold 可用的值
 
 # Satima-PO 舊設定檔的鍵 -> 整合版的寫法
 _MOVED = (('output', 'facecolor', '[image] background'), ('output', 'ask_title', '[title] ask'),
@@ -140,6 +144,9 @@ def validate(cfg):
     if not isinstance(cfg.landsat.pansharpen, bool):
         fail('[landsat] pansharpen 須為 true 或 false (目前為 %r)', '[landsat] pansharpen must be true or false (got %r)',
              cfg.landsat.pansharpen)
+    if str(cfg.slstr.s8_cold).strip().lower() not in SLSTR_S8_COLD:
+        fail('[slstr] s8_cold 須為 %s 之一 (目前為 %r)', '[slstr] s8_cold must be one of %s (got %r)',
+             ' / '.join('"%s"' % k for k in SLSTR_S8_COLD), cfg.slstr.s8_cold)
     if not (_is_num(cfg.cai.brightness) and 0.3 <= cfg.cai.brightness <= 2.0):
         fail('[cai] brightness 須為 0.3～2.0 的係數 (目前為 %r)',
              '[cai] brightness must be a factor from 0.3 to 2.0 (got %r)', cfg.cai.brightness)

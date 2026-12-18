@@ -102,6 +102,17 @@ cloud_white = 1.3
 # when fewer than 0.1% of the pixels are saturated in all three channels (e.g. scattered OLI eyewall pixels) nothing is filled or labeled
 tc_saturated = "white"
 
+[slstr]
+# The counts of Sentinel-3 SLSTR S8 (10.85 µm) drop to zero over cold cloud tops (below about −69 to −71 °C, depending on the detector),
+# and the product leaves them missing (no_signal): the cold cloud tops of a typhoon get large holes and stripes. The original measurement
+# is not in the product and cannot be recovered. How these pixels are drawn:
+#   "s9"    = estimated from S9 (12.0 µm, which does not have this problem) of the same pixel: S8 = S9 + (a linear fit of S8 − S9 against S9,
+#             from pixels of the same pass just warmer than the limit; half the slope colder than that), no warmer than the limit (default). Validated error about 0.5 K
+#             (see docs/en/PO.md); not an S8 measurement
+#   "floor" = drawn at the detector's lower limit (the true value is colder; cold cloud tops become one flat color)
+#   "nan"   = treated as missing (the official product as is)
+s8_cold = "s9"
+
 [cai]
 # Brightness factor of the GOSAT-2 TANSO-CAI-2 true color: the corrected linear reflectance is multiplied by this value before the
 # three styles (General / CIRA / Worldview) are applied. Sunlit thick cloud at 0.46 km often exceeds 1 (about 40% of Dorian's eyewall),

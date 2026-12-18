@@ -837,6 +837,41 @@ For MVISR, AVHRR-NSMC and AVHRR-L1B the start and end times are taken from the h
   0.4 × cloud height (about 6 km for 15 km tops): on a descending pass the forward view shifts them SSW and the backward view NNE, and the
   typhoon eye shifts as much.
 
+### Sentinel-3 SLSTR (SLSTR-SAFE)
+
+* Brightness temperatures verified with two night-time Sentinel-3A RBT files of 2016/09/13 (reprocessed, processing baseline 003,
+  13:39\~13:45Z, Meranti south of the Bashi Channel); samples in `D:\github\Satima\data`. Night files cannot verify the S1–S6 reflectances.
+* **S8 (10.85 µm) has no signal at the cold end**: the S8 counts drop to zero over cold cloud tops and the product leaves them missing
+  (`no_signal` in `S8_exception_in`); the original measurement is not in the product (the oblique `S8_BT_io` neither). The limit depends on
+  the detector (`detector_in` 0: 201.7 K ≈ −71.4 °C, 1: 204.1 K ≈ −69.1 °C); the two detectors alternate along track, so between the two
+  limits every other row is missing. S8 is missing in 10.7% / 5.0% of the two files (74% within 360 km square around Meranti's eye), all of it `no_signal`
+  (where S9 < 204 K) plus `unfilled_pixel` at the swath edges (columns 0\~35 and 1480\~1499, outside the scan). S9 (12.0 µm) does not have
+  this problem (down to 184 K). `[slstr] s8_cold` chooses how they are drawn:
+  - `"s9"` (default): S8 = S9 + d. d is a linear fit of S8 − S9 against S9 (the whole pass; pixels with S9 between the higher limit
+    +2\~+18 K, where S8 is never cut off), with half the slope colder than the fitted range, d ≥ 0, and the estimate is no warmer than the
+    detector's limit. Both detectors share one line (fitting each on its own range, 2.3 K apart, gives lines that differ by 0.2 K far below
+    the limit, i.e. stripes on alternate rows; measured S8 shows no offset between the detectors). For the Meranti pass: d = 0.93 K at
+    S9 = −67.1 °C (slope 0.043) and 0.47 K at the coldest S9, −89 °C.
+  - Why half the slope: S8 − S9 flattens toward the cold end (slopes of 0.085 / 0.061 / 0.040 for fits over 222\~240 / 214\~230 / 206\~222 K),
+    so a straight-line extrapolation is too cold and a constant is too warm, by similar amounts in opposite directions (simulation below:
+    line −0.10\~−0.79 K, constant +0.25\~+0.82 K); the middle is taken. The 0.5 was chosen from these two files (`S8_COLD_SLOPE`) and should
+    be checked again with samples of other dates or Sentinel-3B.
+  - `"floor"`: drawn at the detector's limit (the true value is colder); cold cloud tops are flat, with fine stripes because the two limits differ.
+  - `"nan"`: treated as missing (the official product as is).
+* Validation of the estimate:
+  - Simulated cut-off: raising both detectors' limits by 10 / 18 K and estimating the pixels cut off (whose true value is known) the
+    same way gives, for both files and every depth 0\~18 K below the limit, a bias of −0.07\~+0.19 K and an RMSE of 0.33\~0.67 K.
+    Using S9 directly as S8 is 0.9\~1.2 K too cold.
+  - F2 (the 10.8 µm fire channel with a wider dynamic range) still measures part of the range below the S8 limit: F2 itself is cut at
+    200.00 K and is 1.5\~1.7 K warmer than S8 at the cold end (the same at the warm end). After a linear correction from pixels where both
+    are valid, over the 43,000 / 12,000 pixels where S8 has no signal but F2 is valid (198\~205 K) the estimate is 0.10 / 0.35 K lower with a
+    standard deviation of 0.33 / 0.39 K. F2 covers only a third of the no-signal pixels and needs its own bias correction, so it is not used for filling.
+  - The alternate-row difference of the estimate far below the limit (detector 0 is 0.20 K colder than 1) is the same as in S9 itself
+    (0.19 K); the measured detector difference of S8 and S9 also grows toward the cold end (0.06 / 0.09 K at −60 °C, < 0.01 K when warm).
+  - The extrapolation reaches S9 = 184 K (about 22 K below the fitted range), a few K deeper than the simulation; the split-window
+    difference of opaque cold cloud tops tends to 0, consistent with the d ≥ 0 limit.
+* S7 (3.74 µm) has separate `invalid_radiance` gaps (radiance ≤ 0) over cold cloud tops (4.9% / 0.8% of the two files); they are not filled.
+
 ## True color correction check
 
 | | Solar zenith angle correction | Rayleigh (CREFL) | O3 | H2O | Terrain height | Sharpening | Enhancement |

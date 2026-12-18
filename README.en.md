@@ -150,7 +150,9 @@ Current coverage: ATMS (MW) and all PO readers use these rules. The other MW rea
 >
 > **Parts not yet verified with real files**: original packaged and aggregated files downloaded from CLASS, VIIRS `GMODO` / `GIMGO`, M-band brightness temperatures (M12\~M16),
 > ATMS packaged files and old-format geolocation files (the VIIRS items among these were only run with the synthetic test files of `tests/fake_viirs.py` to confirm that the workflow runs through);
-> MODIS, METimage, OLCI, SLSTR and AVHRR-NC have no samples, and it was only confirmed that the code loads.
+> MODIS, METimage, OLCI and AVHRR-NC have no samples, and it was only confirmed that the code loads. SLSTR only has two night-time
+> Sentinel-3A files of 2016/09/13 (Meranti): the brightness temperatures and the filling of S8's no-signal cold end are verified (see
+> "Sentinel-3 SLSTR" in [docs/en/PO.md](docs/en/PO.md)); the S1–S6 reflectances still lack a daytime file.
 > Take care the first time you run these with real data; if there is a problem, keep the error message and the file names.
 
 ## Differences from the original three programs
